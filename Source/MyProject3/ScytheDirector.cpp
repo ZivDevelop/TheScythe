@@ -1,8 +1,15 @@
 #include "ScytheDirector.h"
 #include "ScythePlayer.h"
+#include "ScytheFoe.h"
 #include "ScytheEnemy.h"
+#include "ScytheBoss.h"
+#include "ScytheArena.h"
+#include "ScytheProjectile.h"
 #include "ScytheHUD.h"
 #include "ScytheAssets.h"
+#include "ScytheSession.h"
+#include "ScytheSave.h"
+#include "ScytheStages.h"
 
 #include "Engine/World.h"
 #include "Engine/PostProcessVolume.h"
@@ -12,8 +19,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
 #include "Stats/Stats.h"
 
 bool UScytheDirector::ShouldCreateSubsystem(UObject* Outer) const
@@ -32,6 +42,7 @@ TStatId UScytheDirector::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UScytheDirector, STATGROUP_Tickables);
 }
+
 
 void UScytheDirector::OnWorldBeginPlay(UWorld& InWorld)
 {
@@ -92,18 +103,20 @@ void UScytheDirector::TrySetup()
 
 	Player = P;
 	PC->ClientSetHUD(AScytheHUD::StaticClass());
-	PC->bShowMouseCursor = false;
-	PC->SetInputMode(FInputModeGameOnly());
+	W->GetTimerManager().ClearTimer(SetupTimer);
 
+	UScytheSave::LoadSettings();
 	BuildMood();
 
-	W->GetTimerManager().ClearTimer(SetupTimer);
-	Phase = EScythePhase::Intermission;
-	PhaseTime = 0.f;
-	Wave = 0;
-	bUpgradePending = false;
-	BannerTitle = TEXT("THE SCYTHE");
-	BannerSub = TEXT("Blood is your weapon. Survive.");
+	if (ScytheSession::bAutoStart)
+	{
+		ScytheSession::bAutoStart = false;
+		StartRunNow();
+	}
+	else
+	{
+		EnterMainMenu();
+	}
 }
 
 void UScytheDirector::BuildMood()
@@ -154,6 +167,7 @@ void UScytheDirector::BuildMood()
 	{
 		Fog->GetComponent()->SetFogDensity(0.045f);
 	}
+	this->Fog = Fog;
 }
 
 void UScytheDirector::UpdateMood(float Dt)
@@ -192,113 +206,70 @@ void UScytheDirector::UpdateMood(float Dt)
 	S.AutoExposureBias = -0.6f + LightningFlash * 1.8f;
 }
 
-// -------------------------------------------------------------- Waves
+// -------------------------------------------------------------- Helpers
 
-void UScytheDirector::StartWave()
+AScytheBoss* UScytheDirector::GetBoss() const { return Boss.Get(); }
+
+bool UScytheDirector::IsRunFlow() const
 {
-	++Wave;
-	Queue.Reset();
-
-	const int32 Grunts = 4 + Wave * 2;
-	const int32 Lungers = Wave >= 2 ? FMath::Min(Wave, 8) : 0;
-	const int32 Brutes = Wave >= 3 ? (Wave - 1) / 2 : 0;
-	for (int32 i = 0; i < Grunts; ++i) Queue.Add(ScytheEnemyType::Grunt);
-	for (int32 i = 0; i < Lungers; ++i) Queue.Add(ScytheEnemyType::Lunger);
-	for (int32 i = 0; i < Brutes; ++i) Queue.Add(ScytheEnemyType::Brute);
-
-	for (int32 i = Queue.Num() - 1; i > 0; --i)
+	switch (Flow)
 	{
-		Queue.Swap(i, FMath::RandRange(0, i));
-	}
-	if (Wave % 5 == 0)
-	{
-		Queue.Add(ScytheEnemyType::Devil); // popped first
-	}
-
-	Phase = EScythePhase::Active;
-	PhaseTime = 0.f;
-	SpawnTimer = 0.5f;
-	BannerTitle = (Wave % 5 == 0) ? FString::Printf(TEXT("WAVE %d - THE DEVIL COMES"), Wave) : FString::Printf(TEXT("WAVE %d"), Wave);
-	BannerSub = TEXT("");
-}
-
-void UScytheDirector::WaveCleared()
-{
-	Phase = EScythePhase::Intermission;
-	PhaseTime = 0.f;
-	bUpgradePending = true;
-	BannerTitle = FString::Printf(TEXT("WAVE %d CLEARED"), Wave);
-	BannerSub = TEXT("Choose a blessing  -  press 1 / 2 / 3");
-
-	if (AScythePlayer* P = Player.Get())
-	{
-		P->Health = FMath::Min(P->MaxHealth, P->Health + P->MaxHealth * 0.12f);
-		P->AddBlood(40.f);
-		P->Score += 1000 * Wave;
-	}
-
-	TArray<int32> Pool = { 0, 1, 2, 3, 4 };
-	for (int32 i = 0; i < 3; ++i)
-	{
-		const int32 Pick = FMath::RandRange(0, Pool.Num() - 1);
-		UpgradeChoices[i] = Pool[Pick];
-		Pool.RemoveAt(Pick);
+	case EScytheFlow::Intermission:
+	case EScytheFlow::Active:
+	case EScytheFlow::GateOpen:
+	case EScytheFlow::BossIntro:
+	case EScytheFlow::BossFight:
+	case EScytheFlow::StageClear:
+	case EScytheFlow::Dying:
+		return true;
+	default:
+		return false;
 	}
 }
 
-void UScytheDirector::PickUpgrade(int32 Slot)
+int32 UScytheDirector::GetWavesInStage() const
 {
-	if (AScythePlayer* P = Player.Get())
-	{
-		P->ApplyUpgrade(UpgradeChoices[FMath::Clamp(Slot, 0, 2)]);
-	}
-	bUpgradePending = false;
-	PhaseTime = 0.f;
-	BannerTitle = FString::Printf(TEXT("WAVE %d"), Wave + 1);
-	BannerSub = TEXT("They are coming...");
+	return ScytheStages::Get(StageIndex).Waves;
 }
 
-void UScytheDirector::SpawnEnemy(uint8 Type)
+FVector UScytheDirector::GetGateLocation() const
 {
-	UWorld* W = GetWorld();
+	const AScytheArena* A = Arena.Get();
+	return A ? A->GetGatePos() : FVector::ZeroVector;
+}
+
+void UScytheDirector::SetBanner(const FString& Title, const FString& Sub)
+{
+	BannerTitle = Title;
+	BannerSub = Sub;
+	BannerAge = 0.f;
+}
+
+void UScytheDirector::ShowCursor(bool bShow)
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if (!PC) return;
+	PC->bShowMouseCursor = bShow;
+	if (bShow)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void UScytheDirector::PlacePlayer(const FVector& Loc, float Yaw)
+{
 	AScythePlayer* P = Player.Get();
-	if (!W || !P) return;
-
-	const FVector Center = P->GetActorLocation();
-	FVector SpawnLoc = Center + FVector(900.f, 0.f, 100.f);
-	bool bFound = false;
-
-	for (int32 Try = 0; Try < 10 && !bFound; ++Try)
-	{
-		const float Ang = FMath::FRandRange(0.f, 2.f * PI);
-		const float Rad = FMath::FRandRange(1300.f, 2200.f) * (Try > 6 ? 0.5f : 1.f);
-		const FVector Base = Center + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * Rad;
-
-		FHitResult Hit;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(ScytheSpawn), false);
-		if (W->LineTraceSingleByChannel(Hit, Base + FVector(0, 0, 1200.f), Base - FVector(0, 0, 2500.f), ECC_WorldStatic, Params))
-		{
-			SpawnLoc = Hit.ImpactPoint + FVector(0.f, 0.f, 110.f);
-			bFound = true;
-		}
-	}
-	if (!bFound)
-	{
-		SpawnLoc = Center + FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), 100.f);
-	}
-
-	FActorSpawnParameters SP;
-	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	const FRotator Face(0.f, (Center - SpawnLoc).Rotation().Yaw, 0.f);
-	if (AScytheEnemy* E = W->SpawnActor<AScytheEnemy>(AScytheEnemy::StaticClass(), SpawnLoc, Face, SP))
-	{
-		E->Configure(Type, Wave);
-	}
-}
-
-void UScytheDirector::OnEnemyKilled(AScytheEnemy* /*Enemy*/)
-{
-	// Counting is done per-tick; nothing extra required.
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if (!P) return;
+	P->TeleportTo(Loc, FRotator(0.f, Yaw, 0.f));
+	if (PC) PC->SetControlRotation(FRotator(-10.f, Yaw, 0.f));
 }
 
 bool UScytheDirector::EdgePressed(const FKey& Key)
@@ -312,60 +283,692 @@ bool UScytheDirector::EdgePressed(const FKey& Key)
 	return bEdge;
 }
 
+void UScytheDirector::ClearFoes(bool bAll)
+{
+	UWorld* W = GetWorld();
+	for (TActorIterator<AScytheFoe> It(W); It; ++It)
+	{
+		if (*It) It->Destroy();
+	}
+	for (TActorIterator<AScytheProjectile> It(W); It; ++It)
+	{
+		if (*It) It->Destroy();
+	}
+	if (bAll) Boss = nullptr;
+}
+
+// -------------------------------------------------------------- Menus
+
+bool UScytheDirector::IsMenuVisible() const
+{
+	if (bPaused) return true;
+	switch (Flow)
+	{
+	case EScytheFlow::MainMenu:
+	case EScytheFlow::DifficultyPick:
+	case EScytheFlow::Leaderboard:
+	case EScytheFlow::Settings:
+	case EScytheFlow::Results:
+		return true;
+	default:
+		return false;
+	}
+}
+
+FString UScytheDirector::GetMenuTitle() const
+{
+	if (bPaused) return TEXT("PAUSED");
+	switch (Flow)
+	{
+	case EScytheFlow::MainMenu:       return TEXT("THE SCYTHE");
+	case EScytheFlow::DifficultyPick: return TEXT("CHOOSE YOUR TORMENT");
+	case EScytheFlow::Leaderboard:    return TEXT("HALL OF THE SLAIN");
+	case EScytheFlow::Settings:       return TEXT("SETTINGS");
+	case EScytheFlow::Results:        return Result.bVictory ? TEXT("ALL DEVILS SLAIN") : TEXT("YOU DIED");
+	default:                          return FString();
+	}
+}
+
+TArray<FString> UScytheDirector::GetMenuLabels() const
+{
+	TArray<FString> L;
+	if (bPaused)
+	{
+		L = { TEXT("RESUME"), TEXT("RESTART RUN"), TEXT("MAIN MENU"), TEXT("QUIT") };
+		return L;
+	}
+	switch (Flow)
+	{
+	case EScytheFlow::MainMenu:
+		L = { TEXT("START RUN"), TEXT("WEEKLY CHALLENGE"), TEXT("LEADERBOARD"), TEXT("SETTINGS"), TEXT("QUIT") };
+		break;
+	case EScytheFlow::DifficultyPick:
+		L = { TEXT("EASY"), TEXT("NORMAL"), TEXT("HARD"), TEXT("NIGHTMARE"), TEXT("BACK") };
+		break;
+	case EScytheFlow::Leaderboard:
+		L = { TEXT("BACK") };
+		break;
+	case EScytheFlow::Settings:
+		L.Add(FString::Printf(TEXT("SENSITIVITY     <  %.1f  >"), ScytheSession::Settings.Sensitivity));
+		L.Add(FString::Printf(TEXT("FIELD OF VIEW    <  %d  >"), FMath::RoundToInt(ScytheSession::Settings.Fov)));
+		L.Add(FString::Printf(TEXT("GORE             <  %s  >"), ScytheSession::Settings.bGore ? TEXT("FULL") : TEXT("REDUCED")));
+		L.Add(FString::Printf(TEXT("VOLUME           <  %d%%  >"), FMath::RoundToInt(ScytheSession::Settings.Volume * 100.f)));
+		L.Add(TEXT("BACK"));
+		break;
+	case EScytheFlow::Results:
+		L = { TEXT("PLAY AGAIN"), TEXT("MAIN MENU") };
+		break;
+	default:
+		break;
+	}
+	return L;
+}
+
+FString UScytheDirector::GetMenuHint(int32 Index) const
+{
+	if (bPaused) return FString();
+	if (Flow == EScytheFlow::DifficultyPick)
+	{
+		switch (Index)
+		{
+		case 0: return TEXT("Weaker devils, slower telegraphs, more blood. Learn the fights.");
+		case 1: return TEXT("The intended experience.");
+		case 2: return TEXT("Tougher, faster devils. Score x1.5.");
+		case 3: return TEXT("Devils hit to kill and barely warn you. Score x2.5.");
+		default: return FString();
+		}
+	}
+	if (Flow == EScytheFlow::MainMenu)
+	{
+		switch (Index)
+		{
+		case 0: return TEXT("Five stages. Each ends with a devil.");
+		case 1: return TEXT("This week's fixed seed:  ") + ScytheSession::WeeklyDescription();
+		case 2: return TEXT("Your best runs, per difficulty.");
+		default: return FString();
+		}
+	}
+	return FString();
+}
+
+const TCHAR* UScytheDirector::LbTabName(int32 Tab)
+{
+	static const TCHAR* N[5] = { TEXT("EASY"), TEXT("NORMAL"), TEXT("HARD"), TEXT("NIGHTMARE"), TEXT("WEEKLY") };
+	return N[FMath::Clamp(Tab, 0, 4)];
+}
+
+FString UScytheDirector::LeaderboardKey() const
+{
+	if (LbTab >= 4)
+	{
+		return FString::Printf(TEXT("WEEKLY-%d"), ScytheSession::CurrentWeekSeed());
+	}
+	return FString(LbTabName(LbTab));
+}
+
+void UScytheDirector::EnterMainMenu()
+{
+	ScytheSession::ClearWeekly();
+	UWorld* W = GetWorld();
+	ClearFoes(true);
+	if (AScytheArena* Old = Arena.Get()) Old->Teardown();
+	Arena = AScytheArena::Build(W, 0);
+
+	if (AScythePlayer* P = Player.Get())
+	{
+		P->bFrozen = true;
+		if (AScytheArena* A = Arena.Get()) PlacePlayer(A->GetOrigin() + FVector(-300.f, 0.f, 130.f), 20.f);
+	}
+	if (Fog.IsValid() && Fog->GetComponent()) Fog->GetComponent()->SetFogDensity(ScytheStages::Get(0).FogDensity);
+
+	Flow = EScytheFlow::MainMenu;
+	FlowTime = 0.f;
+	MenuIndex = 0;
+	bPaused = false;
+	BannerTitle.Reset();
+	BannerSub.Reset();
+	ShowCursor(true);
+}
+
+void UScytheDirector::MenuActivate(int32 Index)
+{
+	if (bPaused)
+	{
+		switch (Index)
+		{
+		case 0: SetPaused(false); break;
+		case 1: SetPaused(false); ReloadLevel(true); break;
+		case 2: SetPaused(false); ReloadLevel(false); break;
+		default: QuitGameNow(); break;
+		}
+		return;
+	}
+
+	switch (Flow)
+	{
+	case EScytheFlow::MainMenu:
+		switch (Index)
+		{
+		case 0: Flow = EScytheFlow::DifficultyPick; FlowTime = 0.f; MenuIndex = 1; break;
+		case 1: ScytheSession::ApplyWeekly(); BeginRun(); break;
+		case 2: Flow = EScytheFlow::Leaderboard; FlowTime = 0.f; MenuIndex = 0; LbTab = FMath::Clamp(ScytheSession::Difficulty, 0, 3); break;
+		case 3: Flow = EScytheFlow::Settings; FlowTime = 0.f; MenuIndex = 0; break;
+		default: QuitGameNow(); break;
+		}
+		break;
+
+	case EScytheFlow::DifficultyPick:
+		if (Index >= 0 && Index <= 3)
+		{
+			ScytheSession::ClearWeekly();
+			ScytheSession::Difficulty = Index;
+			BeginRun();
+		}
+		else
+		{
+			MenuBack();
+		}
+		break;
+
+	case EScytheFlow::Leaderboard:
+		MenuBack();
+		break;
+
+	case EScytheFlow::Settings:
+		if (Index == 4) MenuBack();
+		else MenuAdjust(+1);
+		break;
+
+	case EScytheFlow::Results:
+		if (Index == 0) ReloadLevel(true);
+		else ReloadLevel(false);
+		break;
+
+	default:
+		break;
+	}
+}
+
+void UScytheDirector::MenuAdjust(int32 Dir)
+{
+	if (bPaused) return;
+	if (Flow == EScytheFlow::Leaderboard)
+	{
+		LbTab = (LbTab + Dir + 5) % 5;
+		return;
+	}
+	if (Flow != EScytheFlow::Settings) return;
+
+	FScytheSettings& S = ScytheSession::Settings;
+	switch (MenuIndex)
+	{
+	case 0: S.Sensitivity = FMath::Clamp(FMath::RoundToFloat((S.Sensitivity + Dir * 0.1f) * 10.f) / 10.f, 0.3f, 2.5f); break;
+	case 1: S.Fov = FMath::Clamp(S.Fov + Dir * 5.f, 70.f, 110.f); break;
+	case 2: S.bGore = !S.bGore; break;
+	case 3: S.Volume = FMath::Clamp(FMath::RoundToFloat((S.Volume + Dir * 0.1f) * 10.f) / 10.f, 0.f, 1.f); break;
+	default: break;
+	}
+}
+
+void UScytheDirector::MenuBack()
+{
+	if (bPaused)
+	{
+		SetPaused(false);
+		return;
+	}
+	switch (Flow)
+	{
+	case EScytheFlow::DifficultyPick:
+	case EScytheFlow::Leaderboard:
+		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 0; break;
+	case EScytheFlow::Settings:
+		UScytheSave::SaveSettings();
+		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 3; break;
+	default:
+		break;
+	}
+}
+
+void UScytheDirector::UpdateMenuInput()
+{
+	const int32 Count = GetMenuLabels().Num();
+	if (Count <= 0) return;
+
+	const bool bUp = EdgePressed(EKeys::Up) | EdgePressed(EKeys::W) | EdgePressed(EKeys::Gamepad_DPad_Up);
+	const bool bDown = EdgePressed(EKeys::Down) | EdgePressed(EKeys::S) | EdgePressed(EKeys::Gamepad_DPad_Down);
+	const bool bLeft = EdgePressed(EKeys::Left) | EdgePressed(EKeys::A) | EdgePressed(EKeys::Gamepad_DPad_Left);
+	const bool bRight = EdgePressed(EKeys::Right) | EdgePressed(EKeys::D) | EdgePressed(EKeys::Gamepad_DPad_Right);
+	const bool bOk = EdgePressed(EKeys::Enter) | EdgePressed(EKeys::SpaceBar) | EdgePressed(EKeys::Gamepad_FaceButton_Bottom);
+	const bool bBack = EdgePressed(EKeys::BackSpace) | EdgePressed(EKeys::Gamepad_FaceButton_Right);
+
+	if (bUp) MenuIndex = (MenuIndex - 1 + Count) % Count;
+	if (bDown) MenuIndex = (MenuIndex + 1) % Count;
+	MenuIndex = FMath::Clamp(MenuIndex, 0, Count - 1);
+	if (bLeft) MenuAdjust(-1);
+	if (bRight) MenuAdjust(+1);
+	if (bOk) MenuActivate(MenuIndex);
+	else if (bBack) MenuBack();
+}
+
+bool UScytheDirector::CanPause() const
+{
+	return (Flow == EScytheFlow::Active || Flow == EScytheFlow::GateOpen || Flow == EScytheFlow::BossFight ||
+		(Flow == EScytheFlow::Intermission && !bUpgradePending));
+}
+
+void UScytheDirector::SetPaused(bool bNewPaused)
+{
+	bPaused = bNewPaused;
+	MenuIndex = 0;
+	UGameplayStatics::SetGamePaused(GetWorld(), bPaused);
+	ShowCursor(bPaused);
+}
+
+void UScytheDirector::QuitGameNow()
+{
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		PC->ConsoleCommand(TEXT("quit"));
+	}
+}
+
+void UScytheDirector::ReloadLevel(bool bAutoStartRun)
+{
+	ScytheSession::bAutoStart = bAutoStartRun;
+	UGameplayStatics::SetGamePaused(GetWorld(), false);
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)));
+}
+
+// -------------------------------------------------------------- Run flow
+
+void UScytheDirector::BeginRun()
+{
+	// Reload so the player starts fresh and the per-run modifiers (glass cannon, etc.) apply.
+	ReloadLevel(true);
+}
+
+void UScytheDirector::StartRunNow()
+{
+	RunTime = 0.f;
+	Wave = 0;
+	StageIndex = 0;
+	BestRank = 0;
+	bResultsDone = false;
+	bPaused = false;
+	Result = FScytheRunResult();
+	if (AScythePlayer* P = Player.Get()) P->bFrozen = false;
+	ShowCursor(false);
+	EnterStage(0);
+}
+
+void UScytheDirector::EnterStage(int32 Index)
+{
+	UWorld* W = GetWorld();
+	StageIndex = FMath::Clamp(Index, 0, ScytheStages::Count - 1);
+	const FScytheStageDef& Def = ScytheStages::Get(StageIndex);
+
+	ClearFoes(true);
+	if (AScytheArena* Old = Arena.Get()) Old->Teardown();
+	Arena = AScytheArena::Build(W, StageIndex);
+	if (Fog.IsValid() && Fog->GetComponent()) Fog->GetComponent()->SetFogDensity(Def.FogDensity);
+
+	if (AScytheArena* A = Arena.Get())
+	{
+		PlacePlayer(A->GetOrigin() + FVector(-A->GetHalfSize() * 0.3f, 0.f, 130.f), 0.f);
+	}
+	if (AScythePlayer* P = Player.Get())
+	{
+		P->bFrozen = false;
+	}
+
+	Queue.Reset();
+	WaveInStage = 0;
+	bGateOpen = false;
+	bBossSpawned = false;
+	bUpgradePending = false;
+	bAdvanceAfterBlessing = false;
+	Flow = EScytheFlow::Intermission;
+	FlowTime = 0.f;
+	SetBanner(FString::Printf(TEXT("STAGE %d  -  %s"), StageIndex + 1, Def.Name), Def.Subtitle);
+	if (StageIndex == 0 && ScytheSession::bWeekly)
+	{
+		BannerSub = TEXT("WEEKLY:  ") + ScytheSession::WeeklyDescription();
+	}
+}
+
+void UScytheDirector::StartWave()
+{
+	++Wave;
+	++WaveInStage;
+	Queue.Reset();
+
+	const int32 Grunts = FMath::Min(3 + Wave * 2, 16);
+	const int32 Lungers = Wave >= 2 ? FMath::Min(Wave, 7) : 0;
+	const int32 Brutes = Wave >= 3 ? FMath::Min((Wave - 1) / 2, 4) : 0;
+	for (int32 i = 0; i < Grunts; ++i) Queue.Add(ScytheEnemyType::Grunt);
+	for (int32 i = 0; i < Lungers; ++i) Queue.Add(ScytheEnemyType::Lunger);
+	for (int32 i = 0; i < Brutes; ++i) Queue.Add(ScytheEnemyType::Brute);
+	for (int32 i = Queue.Num() - 1; i > 0; --i)
+	{
+		Queue.Swap(i, FMath::RandRange(0, i));
+	}
+	if (StageIndex >= 2 && WaveInStage == GetWavesInStage())
+	{
+		Queue.Add(ScytheEnemyType::Devil); // popped first
+	}
+
+	Flow = EScytheFlow::Active;
+	FlowTime = 0.f;
+	SpawnTimer = 0.5f;
+	SetBanner(FString::Printf(TEXT("WAVE %d / %d"), WaveInStage, GetWavesInStage()), TEXT(""));
+}
+
+void UScytheDirector::WaveCleared()
+{
+	AScythePlayer* P = Player.Get();
+	if (P)
+	{
+		if (!ScytheSession::bNoHeal) P->Health = FMath::Min(P->MaxHealth, P->Health + P->MaxHealth * 0.12f);
+		P->AddBlood(40.f);
+		P->Score += 1000 * Wave;
+	}
+
+	if (WaveInStage >= GetWavesInStage())
+	{
+		// all waves done: open the fog gate
+		bGateOpen = true;
+		if (AScytheArena* A = Arena.Get()) A->SetGateOpen(true);
+		Flow = EScytheFlow::GateOpen;
+		FlowTime = 0.f;
+		SetBanner(TEXT("THE FOG GATE OPENS"), TEXT("Walk into the glow to face the devil"));
+		return;
+	}
+
+	Flow = EScytheFlow::Intermission;
+	FlowTime = 0.f;
+	bUpgradePending = true;
+	bAdvanceAfterBlessing = false;
+	SetBanner(FString::Printf(TEXT("WAVE %d CLEARED"), WaveInStage), TEXT("Choose a blessing  -  press 1 / 2 / 3, or click a card"));
+	if (P) P->bFrozen = true;
+	ShowCursor(true);
+
+	TArray<int32> Pool = { 0, 1, 2, 3, 4 };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const int32 Pick = FMath::RandRange(0, Pool.Num() - 1);
+		UpgradeChoices[i] = Pool[Pick];
+		Pool.RemoveAt(Pick);
+	}
+}
+
+void UScytheDirector::PickUpgrade(int32 Slot)
+{
+	if (!bUpgradePending) return;
+	if (AScythePlayer* P = Player.Get())
+	{
+		P->ApplyUpgrade(UpgradeChoices[FMath::Clamp(Slot, 0, 2)]);
+	}
+	bUpgradePending = false;
+	FlowTime = 0.f;
+	if (AScythePlayer* Pl = Player.Get()) Pl->bFrozen = false;
+	ShowCursor(false);
+	if (bAdvanceAfterBlessing)
+	{
+		bAdvanceAfterBlessing = false;
+		EnterStage(StageIndex + 1);
+	}
+	else
+	{
+		SetBanner(TEXT("THEY ARE COMING..."), TEXT(""));
+	}
+}
+
+void UScytheDirector::BeginBossIntro()
+{
+	UWorld* W = GetWorld();
+	AScytheArena* A = Arena.Get();
+	AScythePlayer* P = Player.Get();
+	if (!A || !P) return;
+
+	const FScytheStageDef& Def = ScytheStages::Get(StageIndex);
+	ClearFoes(true);
+	A->SetGateOpen(false);
+	bGateOpen = false;
+
+	// step through the fog: the player is placed opposite the devil
+	PlacePlayer(A->GetOrigin() + FVector(A->GetHalfSize() * 0.4f, 0.f, 130.f), 180.f);
+	P->bFrozen = true;
+
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AScytheBoss* B = W->SpawnActor<AScytheBoss>(AScytheBoss::StaticClass(), A->GetBossSpawn() + FVector(0.f, 0.f, 120.f * 2.f), FRotator::ZeroRotator, SP);
+	if (B)
+	{
+		B->Configure(Def.BossId);
+		Boss = B;
+	}
+	bBossSpawned = (B != nullptr);
+
+	Flow = EScytheFlow::BossIntro;
+	FlowTime = 0.f;
+	BannerTitle.Reset();
+}
+
+void UScytheDirector::OnBossPhase(AScytheBoss* B, int32 NewPhase)
+{
+	if (!B) return;
+	SetBanner(TEXT("THE DEVIL ENRAGES"), FString::Printf(TEXT("%s  -  PHASE %d"), *B->GetFoeName(), NewPhase + 1));
+	const int32 Adds = 2 + NewPhase * 2;
+	for (int32 i = 0; i < Adds; ++i)
+	{
+		const float Ang = FMath::FRandRange(0.f, 2.f * PI);
+		const FVector Loc = B->GetActorLocation() + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * FMath::FRandRange(550.f, 900.f);
+		SpawnEnemyAt((i % 3 == 2) ? ScytheEnemyType::Lunger : ScytheEnemyType::Grunt, FVector(Loc.X, Loc.Y, B->GetActorLocation().Z));
+	}
+}
+
+void UScytheDirector::OnBossKilled(AScytheBoss* B)
+{
+	if (Flow == EScytheFlow::StageClear) return;
+	Flow = EScytheFlow::StageClear;
+	FlowTime = 0.f;
+	SlowmoRemain = 1.6f;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
+	SetBanner(TEXT("DEVIL SLAIN"), B ? B->GetFoeName() : FString());
+
+	// the lesser devils die with their master
+	for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It)
+	{
+		AScytheEnemy* E = *It;
+		if (E && !E->IsDead()) E->ReceiveHit(1.e9f, FVector::ZeroVector, true, nullptr);
+	}
+	for (TActorIterator<AScytheProjectile> It(GetWorld()); It; ++It)
+	{
+		if (*It) It->Destroy();
+	}
+
+	if (AScythePlayer* P = Player.Get())
+	{
+		P->Score += 5000 * (StageIndex + 1);
+		if (!ScytheSession::bNoHeal) P->Health = FMath::Min(P->MaxHealth, P->Health + P->MaxHealth * 0.4f);
+		P->AddBlood(60.f);
+	}
+}
+
+void UScytheDirector::OnEnemyKilled(AScytheFoe* /*Enemy*/)
+{
+	// Counting is done per-tick; nothing extra required.
+}
+
+void UScytheDirector::ShowResults(bool bVictory)
+{
+	if (bResultsDone) return;
+	bResultsDone = true;
+
+	AScythePlayer* P = Player.Get();
+	Result = FScytheRunResult();
+	Result.bVictory = bVictory;
+	Result.Stages = StageIndex + (bVictory ? 1 : 0);
+	Result.BaseScore = P ? P->Score : 0;
+	Result.BossBonus = static_cast<int64>(Result.Stages) * 4000;
+	Result.TimeBonus = bVictory ? static_cast<int64>(FMath::Max(0.f, 2400.f - RunTime) * 5.f) : 0;
+	Result.Total = static_cast<int64>((Result.BaseScore + Result.BossBonus + Result.TimeBonus) * ScytheSession::ScoreMult());
+	Result.Time = RunTime;
+	static const TCHAR* RankNames[] = { TEXT("D"), TEXT("C"), TEXT("B"), TEXT("A"), TEXT("S"), TEXT("SS"), TEXT("SSS") };
+	Result.Rank = RankNames[FMath::Clamp(BestRank, 0, 6)];
+
+	FScytheScoreEntry E;
+	E.Score = Result.Total;
+	E.Stages = Result.Stages;
+	E.Time = RunTime;
+	E.Rank = Result.Rank;
+	E.bVictory = bVictory;
+	E.Date = FDateTime::Now().ToString(TEXT("%Y-%m-%d"));
+	Result.Placement = UScytheSave::SubmitScore(ScytheSession::BoardKey(), E);
+
+	if (P) P->bFrozen = true;
+	Flow = EScytheFlow::Results;
+	FlowTime = 0.f;
+	MenuIndex = 0;
+	BannerTitle.Reset();
+	ShowCursor(true);
+}
+
+// -------------------------------------------------------------- Spawning
+
+void UScytheDirector::SpawnEnemyAt(uint8 Type, const FVector& Loc)
+{
+	UWorld* W = GetWorld();
+	AScythePlayer* P = Player.Get();
+	if (!W) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	const FVector Target = P ? P->GetActorLocation() : Loc;
+	const FRotator Face(0.f, (Target - Loc).Rotation().Yaw, 0.f);
+	if (AScytheEnemy* E = W->SpawnActor<AScytheEnemy>(AScytheEnemy::StaticClass(), Loc + FVector(0.f, 0.f, 110.f), Face, SP))
+	{
+		E->Configure(Type, FMath::Max(Wave, 1));
+	}
+}
+
+void UScytheDirector::SpawnEnemy(uint8 Type)
+{
+	AScythePlayer* P = Player.Get();
+	AScytheArena* A = Arena.Get();
+	if (!P || !A) return;
+
+	const float Half = A->GetHalfSize() - 260.f;
+	FVector Loc = A->GetOrigin();
+	for (int32 Try = 0; Try < 12; ++Try)
+	{
+		const FVector Cand = A->GetOrigin() + FVector(FMath::FRandRange(-Half, Half), FMath::FRandRange(-Half, Half), 0.f);
+		Loc = Cand;
+		if (FVector::Dist2D(Cand, P->GetActorLocation()) > 900.f) break;
+	}
+	SpawnEnemyAt(Type, Loc);
+}
+
+// -------------------------------------------------------------- Tick
+
 void UScytheDirector::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (Phase == EScythePhase::Setup) return;
+	if (Flow == EScytheFlow::Setup) return;
+
+	const float RealDt = FApp::GetDeltaTime();
+	const bool bEsc = EdgePressed(EKeys::Escape) || EdgePressed(EKeys::Gamepad_Special_Right);
+
+	// ---- pause ----
+	if (bPaused)
+	{
+		UpdateMenuInput();
+		if (bEsc) SetPaused(false);
+		return;
+	}
+	if (bEsc && CanPause())
+	{
+		SetPaused(true);
+		return;
+	}
 
 	const float Dt = DeltaTime;
-	PhaseTime += Dt;
+	FlowTime += Dt;
+	BannerAge += Dt;
 	UpdateMood(Dt);
 
-	// Count live enemies
-	EnemiesAlive = 0;
-	for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It)
+	AScythePlayer* P = Player.Get();
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+
+	if (SlowmoRemain > 0.f)
 	{
-		if (*It && !(*It)->IsDead()) ++EnemiesAlive;
+		SlowmoRemain -= RealDt;
+		if (SlowmoRemain <= 0.f) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	}
+
+	// ---- menus: slow camera orbit around the frozen hero ----
+	if (IsMenuVisible())
+	{
+		if (PC && Flow != EScytheFlow::Results)
+		{
+			FRotator R = PC->GetControlRotation();
+			R.Yaw += 9.f * RealDt;
+			R.Pitch = -12.f;
+			PC->SetControlRotation(R);
+		}
+		UpdateMenuInput();
+		return;
+	}
+
+	// ---- in-run bookkeeping ----
+	if (IsRunFlow())
+	{
+		RunTime += Dt;
+		if (P) BestRank = FMath::Max(BestRank, P->GetRankIndex());
+	}
+
+	EnemiesAlive = 0;
+	for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It)
+	{
+		if (*It && !(*It)->IsDead() && !(*It)->IsBoss()) ++EnemiesAlive;
 	}
 	EnemiesQueued = Queue.Num();
+
+	// the hero fell
+	if (Flow != EScytheFlow::Dying && Flow != EScytheFlow::Results && IsRunFlow() && P && P->IsDead())
+	{
+		Flow = EScytheFlow::Dying;
+		FlowTime = 0.f;
+		SetBanner(TEXT("YOU DIED"), TEXT(""));
+		SlowmoRemain = 0.f;
+		UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	}
 
 	const bool b1 = EdgePressed(EKeys::One) || EdgePressed(EKeys::Gamepad_DPad_Left);
 	const bool b2 = EdgePressed(EKeys::Two) || EdgePressed(EKeys::Gamepad_DPad_Up);
 	const bool b3 = EdgePressed(EKeys::Three) || EdgePressed(EKeys::Gamepad_DPad_Right);
-	const bool bRestart = EdgePressed(EKeys::R) || EdgePressed(EKeys::Gamepad_Special_Right);
 
-	AScythePlayer* P = Player.Get();
-	if (Phase != EScythePhase::GameOver && (!P || P->IsDead()))
+	switch (Flow)
 	{
-		Phase = EScythePhase::GameOver;
-		PhaseTime = 0.f;
-		BannerTitle = TEXT("YOU DIED");
-		BannerSub = TEXT("Press R to rise again");
-	}
-
-	switch (Phase)
-	{
-	case EScythePhase::Intermission:
+	case EScytheFlow::Intermission:
 	{
 		if (bUpgradePending)
 		{
 			if (b1) PickUpgrade(0);
 			else if (b2) PickUpgrade(1);
 			else if (b3) PickUpgrade(2);
-			else if (PhaseTime > 25.f) PickUpgrade(0);
+			else if (FlowTime > 40.f) PickUpgrade(0);
 		}
-		else
+		else if (FlowTime >= ((Wave == 0) ? 4.5f : 3.f))
 		{
-			const float Wait = (Wave == 0) ? 4.f : 3.f;
-			if (PhaseTime >= Wait) StartWave();
+			StartWave();
 		}
 		break;
 	}
 
-	case EScythePhase::Active:
+	case EScytheFlow::Active:
 	{
-		if (PhaseTime > 2.5f) BannerTitle.Reset();
-
 		SpawnTimer -= Dt;
 		const int32 MaxAlive = FMath::Min(5 + Wave, 14);
 		if (SpawnTimer <= 0.f && Queue.Num() > 0 && EnemiesAlive < MaxAlive)
@@ -373,19 +976,78 @@ void UScytheDirector::Tick(float DeltaTime)
 			SpawnEnemy(Queue.Pop());
 			SpawnTimer = FMath::Max(0.45f, 1.2f - Wave * 0.04f);
 		}
-		if (Queue.Num() == 0 && EnemiesAlive == 0 && PhaseTime > 1.5f)
+		if (Queue.Num() == 0 && EnemiesAlive == 0 && FlowTime > 1.5f)
 		{
 			WaveCleared();
 		}
 		break;
 	}
 
-	case EScythePhase::GameOver:
+	case EScytheFlow::GateOpen:
 	{
-		if (bRestart && PhaseTime > 0.6f)
+		if (P && Arena.IsValid())
 		{
-			UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)));
+			const FVector Gate = Arena->GetGatePos();
+			if (FVector::Dist2D(P->GetActorLocation(), Gate) < 300.f)
+			{
+				BeginBossIntro();
+			}
 		}
+		break;
+	}
+
+	case EScytheFlow::BossIntro:
+	{
+		AScytheBoss* B = Boss.Get();
+		if (!B || (FlowTime > 0.6f && !B->IsInIntro()))
+		{
+			if (P) P->bFrozen = false;
+			Flow = EScytheFlow::BossFight;
+			FlowTime = 0.f;
+			BannerTitle.Reset();
+		}
+		break;
+	}
+
+	case EScytheFlow::BossFight:
+	{
+		// safety: if the boss vanished without dying (killed by the engine), count it as a win
+		if (bBossSpawned && !Boss.IsValid()) OnBossKilled(nullptr);
+		break;
+	}
+
+	case EScytheFlow::StageClear:
+	{
+		if (FlowTime >= 4.5f)
+		{
+			if (StageIndex >= ScytheStages::Count - 1)
+			{
+				ShowResults(true);
+			}
+			else
+			{
+				Flow = EScytheFlow::Intermission;
+				FlowTime = 0.f;
+				bUpgradePending = true;
+				bAdvanceAfterBlessing = true;
+				SetBanner(FString::Printf(TEXT("STAGE %d COMPLETE"), StageIndex + 1), TEXT("Choose a blessing  -  press 1 / 2 / 3, or click a card"));
+				if (P) P->bFrozen = true;
+				ShowCursor(true);
+				TArray<int32> Pool = { 0, 1, 2, 3, 4 };
+				for (int32 i = 0; i < 3; ++i)
+				{
+					const int32 Pick = FMath::RandRange(0, Pool.Num() - 1);
+					UpgradeChoices[i] = Pool[Pick];
+					Pool.RemoveAt(Pick);
+				}
+			}
+		}
+		break;
+	}
+
+	case EScytheFlow::Dying:
+	{
+		if (FlowTime >= 2.2f) ShowResults(false);
 		break;
 	}
 

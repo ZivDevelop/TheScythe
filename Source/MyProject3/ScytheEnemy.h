@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
+#include "ScytheFoe.h"
 #include "ScytheEnemy.generated.h"
 
 class UAnimSequence;
@@ -25,7 +25,7 @@ enum class EEnemyState : uint8
 
 // A twisted devil. Hunts the player, circles, telegraphs its attacks.
 UCLASS()
-class MYPROJECT3_API AScytheEnemy : public ACharacter
+class MYPROJECT3_API AScytheEnemy : public AScytheFoe
 {
 	GENERATED_BODY()
 
@@ -38,16 +38,14 @@ public:
 	// Call right after spawning.
 	void Configure(uint8 InType, int32 InWave);
 
-	// Returns true if this hit killed the enemy.
-	bool ReceiveHit(float Damage, const FVector& KnockVelocity, bool bBreakPoise, AScythePlayer* Source);
+	virtual bool ReceiveHit(float Damage, const FVector& KnockVelocity, bool bBreakPoise, AScythePlayer* Source) override;
+	virtual void AddPoiseDamage(float Amount) override;
 
-	bool IsDead() const { return State == EEnemyState::Dead; }
-	bool IsTelegraphing() const { return State == EEnemyState::Windup; }
-	float GetHealthRatio() const { return MaxHealth > 0.f ? Health / MaxHealth : 0.f; }
-	float GetMaxHealth() const { return MaxHealth; }
-	float GetBodyRadius() const;
+	virtual bool IsDead() const override { return State == EEnemyState::Dead; }
+	virtual bool IsTelegraphing() const override { return State == EEnemyState::Windup; }
+	virtual float GetWindupProgress() const override;
+	virtual FString GetFoeName() const override;
 	uint8 GetEnemyType() const { return Type; }
-	float GetWindupProgress() const;
 
 private:
 	void LoadAssets();
@@ -78,8 +76,6 @@ private:
 	int32 Wave = 1;
 	bool bConfigured = false;
 
-	float Health = 400.f;
-	float MaxHealth = 400.f;
 	float Poise = 1.f;
 	float MaxPoise = 1.f;
 	float Damage = 350.f;

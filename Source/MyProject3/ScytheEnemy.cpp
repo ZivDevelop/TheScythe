@@ -3,6 +3,7 @@
 #include "ScytheDirector.h"
 #include "ScytheAssets.h"
 #include "ScytheBlood.h"
+#include "ScytheSession.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -83,6 +84,10 @@ void AScytheEnemy::Configure(uint8 InType, int32 InWave)
 		MaxPoise = 1.f; Scale = FVector(0.92f, 0.92f, 1.08f); bSlam = false;
 		break;
 	}
+	MaxHealth *= ScytheSession::EnemyHp();
+	Damage *= ScytheSession::EnemyDamage();
+	WindupTime *= ScytheSession::Telegraph();
+	if (ScytheSession::bFrenzy) MoveSpeed *= 1.25f;
 	Health = MaxHealth;
 	Poise = MaxPoise;
 	BodyScale = Scale.X;
@@ -137,11 +142,6 @@ void AScytheEnemy::PlayAnim(UAnimSequence* Anim, float Rate, bool bLoop, bool bF
 	CurAnim = Anim;
 	GetMesh()->PlayAnimation(Anim, bLoop);
 	GetMesh()->SetPlayRate(Rate);
-}
-
-float AScytheEnemy::GetBodyRadius() const
-{
-	return GetCapsuleComponent()->GetScaledCapsuleRadius();
 }
 
 float AScytheEnemy::GetWindupProgress() const
@@ -419,4 +419,28 @@ void AScytheEnemy::Die()
 		D->OnEnemyKilled(this);
 	}
 	SetLifeSpan(3.5f);
+}
+
+void AScytheEnemy::AddPoiseDamage(float Amount)
+{
+	if (State == EEnemyState::Dead) return;
+	Poise -= Amount;
+	if (Poise <= 0.f)
+	{
+		Poise = MaxPoise;
+		State = EEnemyState::Stagger;
+		StateTime = 0.f;
+		PlayAnim(AnimHit, 1.4f, false, true);
+	}
+}
+
+FString AScytheEnemy::GetFoeName() const
+{
+	switch (Type)
+	{
+	case ScytheEnemyType::Lunger: return TEXT("Leaper");
+	case ScytheEnemyType::Brute: return TEXT("Brute");
+	case ScytheEnemyType::Devil: return TEXT("Devil");
+	default: return TEXT("Grunt");
+	}
 }

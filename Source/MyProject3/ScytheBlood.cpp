@@ -1,4 +1,5 @@
 #include "ScytheBlood.h"
+#include "ScytheSession.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -92,6 +93,7 @@ void AScytheBloodDrop::OnDropHit(UPrimitiveComponent* HitComp, AActor* Other, UP
 
 void AScytheBloodDrop::Burst(UWorld* World, const FVector& Loc, const FVector& Dir, int32 Count, float Power, float Size)
 {
+	if (!ScytheSession::Settings.bGore) Count = FMath::Max(1, Count / 4);
 	if (!World) return;
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

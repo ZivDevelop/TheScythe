@@ -6,18 +6,43 @@
 #include "ScytheDirector.generated.h"
 
 class AScythePlayer;
-class AScytheEnemy;
+class AScytheFoe;
+class AScytheBoss;
+class AScytheArena;
 class APostProcessVolume;
+class AExponentialHeightFog;
 
-enum class EScythePhase : uint8
+enum class EScytheFlow : uint8
 {
 	Setup,
-	Intermission,
-	Active,
-	GameOver
+	MainMenu,
+	DifficultyPick,
+	Leaderboard,
+	Settings,
+	Intermission, // between waves / stages (blessing cards when bUpgradePending)
+	Active,       // a wave is running
+	GateOpen,     // waves cleared - walk into the fog gate
+	BossIntro,    // title card
+	BossFight,
+	StageClear,   // boss slain
+	Dying,
+	Results
 };
 
-// Runs the arena in ANY map: takes over the player, spawns waves, drives the mood/post-process.
+struct FScytheRunResult
+{
+	int64 BaseScore = 0;
+	int64 BossBonus = 0;
+	int64 TimeBonus = 0;
+	int64 Total = 0;
+	int32 Stages = 0;
+	bool bVictory = false;
+	int32 Placement = -1;
+	FString Rank;
+	float Time = 0.f;
+};
+
+// Runs the whole game in ANY map: menus, the 5-stage run, waves, bosses, results.
 // Being a world subsystem it does not depend on the level's GameMode override.
 UCLASS()
 class MYPROJECT3_API UScytheDirector : public UTickableWorldSubsystem
@@ -30,39 +55,91 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
+	virtual bool IsTickableWhenPaused() const override { return true; }
 
-	void OnEnemyKilled(AScytheEnemy* Enemy);
+	// Callbacks from the foes
+	void OnEnemyKilled(AScytheFoe* Enemy);
+	void OnBossKilled(AScytheBoss* Boss);
+	void OnBossPhase(AScytheBoss* Boss, int32 NewPhase);
 
 	// ---- State read by the HUD ----
-	EScythePhase Phase = EScythePhase::Setup;
-	int32 Wave = 0;
-	float PhaseTime = 0.f;
+	EScytheFlow Flow = EScytheFlow::Setup;
+	float FlowTime = 0.f;
+	bool bPaused = false;
+	int32 MenuIndex = 0;
+	int32 LbTab = 1;               // 0..3 difficulties, 4 weekly
+
+	int32 StageIndex = 0;
+	int32 Wave = 0;                // global wave counter of the run
+	int32 WaveInStage = 0;
 	int32 EnemiesAlive = 0;
 	int32 EnemiesQueued = 0;
 	bool bUpgradePending = false;
 	int32 UpgradeChoices[3] = { 0, 1, 2 };
+	float RunTime = 0.f;
 	float LightningFlash = 0.f;
 	FString BannerTitle;
 	FString BannerSub;
+	float BannerAge = 99.f;
+	bool bGateOpen = false;
+	FScytheRunResult Result;
+
+	// ---- Menu API (keyboard here, mouse from the HUD) ----
+	TArray<FString> GetMenuLabels() const;
+	FString GetMenuTitle() const;
+	FString GetMenuHint(int32 Index) const;
+	bool IsMenuVisible() const;     // a list of menu items is on screen (incl. pause)
+	void MenuActivate(int32 Index);
+	void MenuAdjust(int32 Dir);
+	void MenuBack();
+	void MenuHover(int32 Index) { MenuIndex = Index; }
+	void PickUpgrade(int32 Slot);
+	FString LeaderboardKey() const;
+	static const TCHAR* LbTabName(int32 Tab);
 
 	static FString UpgradeName(int32 Id);
 	static FString UpgradeDesc(int32 Id);
 	AScythePlayer* GetPlayer() const { return Player.Get(); }
+	AScytheBoss* GetBoss() const;
+	FVector GetGateLocation() const;
+	int32 GetWavesInStage() const;
+	bool IsRunFlow() const;
 
 private:
 	void TrySetup();
 	void BuildMood();
 	void UpdateMood(float Dt);
+
+	// flow
+	void EnterMainMenu();
+	void ShowCursor(bool bShow);
+	void SetPaused(bool bNewPaused);
+	bool CanPause() const;
+	void UpdateMenuInput();
+	void BeginRun();                // reloads the level so per-run modifiers apply to a fresh player
+	void StartRunNow();
+	void ReloadLevel(bool bAutoStartRun);
+	void QuitGameNow();
+	void EnterStage(int32 Index);
 	void StartWave();
 	void WaveCleared();
+	void BeginBossIntro();
+	void ShowResults(bool bVictory);
+	void ClearFoes(bool bAll);
+	void PlacePlayer(const FVector& Loc, float Yaw);
+	void SetBanner(const FString& Title, const FString& Sub);
+
 	void SpawnEnemy(uint8 Type);
-	void PickUpgrade(int32 Slot);
+	void SpawnEnemyAt(uint8 Type, const FVector& Loc);
 	bool EdgePressed(const FKey& Key);
 
 private:
 	FTimerHandle SetupTimer;
 
 	TWeakObjectPtr<AScythePlayer> Player;
+	TWeakObjectPtr<AScytheBoss> Boss;
+	TWeakObjectPtr<AScytheArena> Arena;
+	TWeakObjectPtr<AExponentialHeightFog> Fog;
 
 	UPROPERTY()
 	TObjectPtr<APostProcessVolume> PostVolume;
@@ -72,5 +149,11 @@ private:
 	float SpawnTimer = 0.f;
 	float NextLightning = 6.f;
 	float LightningAge = 99.f;
+	float SlowmoRemain = 0.f;
+	float PlayerDeathTime = 0.f;
+	int32 BestRank = 0;
 	bool bMoodBuilt = false;
+	bool bAdvanceAfterBlessing = false;
+	bool bBossSpawned = false;
+	bool bResultsDone = false;
 };

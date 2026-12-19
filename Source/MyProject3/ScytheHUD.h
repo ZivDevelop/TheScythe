@@ -37,5 +37,29 @@ private:
 	void DrawEnemies(AScythePlayer* P);
 	void DrawBanner(UScytheDirector* D, AScythePlayer* P);
 
+	// menus
+	void DrawMenuBackdrop(UScytheDirector* D, float T);
+	void DrawMenuItems(UScytheDirector* D, float X, float Y0, float Spacing, float Scale, bool bCenter, float Width);
+	void DrawMainTitle(float T);
+	void DrawLeaderboard(UScytheDirector* D);
+	void DrawResults(UScytheDirector* D, float T);
+	void DrawBossBar(UScytheDirector* D);
+	void DrawBossIntro(UScytheDirector* D);
+	void DrawBlessings(UScytheDirector* D);
+	void DrawGateMarker(UScytheDirector* D, AScythePlayer* P, float T);
+	void DrawLockOn(AScythePlayer* P, float T);
+	void DrawFeedback(AScythePlayer* P, float T);
+	void Slash(float X0, float Y0, float X1, float Y1, float Thick, const FLinearColor& C);
+	bool Hot(float X, float Y, float W, float H) const;
+	static FString FormatTime(float Seconds);
+
 	float Dt = 0.f;
+	float MouseX = 0.f;
+	float MouseY = 0.f;
+	float LastMouseX = 0.f;
+	float LastMouseY = 0.f;
+	bool bMouseMoved = false;
+	bool bClick = false;
+	bool bMousePrev = false;
+	float BossGhost = 1.f;
 };

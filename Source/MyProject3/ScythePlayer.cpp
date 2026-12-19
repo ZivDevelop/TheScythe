@@ -1,8 +1,9 @@
 #include "ScythePlayer.h"
-#include "ScytheEnemy.h"
+#include "ScytheFoe.h"
 #include "ScytheAssets.h"
 #include "ScytheBlood.h"
 #include "ScytheHUD.h"
+#include "ScytheSession.h"
 
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -84,7 +85,14 @@ void AScythePlayer::BeginPlay()
 {
 	Super::BeginPlay();
 	LoadAssets();
+	if (ScytheSession::bGlass)
+	{
+		MaxHealth *= 0.4f;
+		DamageMult *= 2.f;
+	}
 	Health = MaxHealth;
+	TargetFov = ScytheSession::Settings.Fov;
+	Cam->SetFieldOfView(TargetFov);
 	PlayAnim(AnimIdle, 1.f, true, true);
 }
 
@@ -216,12 +224,63 @@ void AScythePlayer::UpdateLook(float Dt)
 	APlayerController* PC = PCache.Get();
 	if (!PC) return;
 
+	const float Sens = ScytheSession::Settings.Sensitivity;
 	float Dx = 0.f, Dy = 0.f;
 	PC->GetInputMouseDelta(Dx, Dy);
 	FRotator R = PC->GetControlRotation();
-	R.Yaw += Dx * 2.5f + PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX) * 190.f * Dt;
-	R.Pitch = FMath::Clamp(FRotator::NormalizeAxis(R.Pitch + Dy * 2.5f + PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY) * 130.f * Dt), -60.f, 40.f);
+	R.Yaw += (Dx * 2.5f + PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX) * 190.f * Dt) * Sens;
+	R.Pitch = FMath::Clamp(FRotator::NormalizeAxis(R.Pitch + (Dy * 2.5f + PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY) * 130.f * Dt) * Sens), -60.f, 40.f);
 	PC->SetControlRotation(R);
+}
+
+void AScythePlayer::ToggleLock()
+{
+	if (LockTarget.IsValid())
+	{
+		LockTarget = nullptr;
+		return;
+	}
+	const APlayerController* PC = PCache.Get();
+	if (!PC) return;
+	const FVector CamDir = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
+	const FVector Loc = GetActorLocation();
+	AScytheFoe* Best = nullptr;
+	float BestScore = -1e9f;
+	for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It)
+	{
+		AScytheFoe* E = *It;
+		if (!E || E->IsDead()) continue;
+		FVector To = E->GetActorLocation() - Loc;
+		To.Z = 0.f;
+		const float D = To.Size();
+		if (D > 2400.f || D < 1.f) continue;
+		const float Dot = FVector::DotProduct(To / D, CamDir);
+		if (Dot < 0.25f) continue;
+		const float Score = Dot * 700.f - D + (E->IsBoss() ? 600.f : 0.f);
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = E;
+		}
+	}
+	LockTarget = Best;
+}
+
+void AScythePlayer::UpdateLockOn(float Dt)
+{
+	AScytheFoe* T = LockTarget.Get();
+	APlayerController* PC = PCache.Get();
+	if (!T || !PC) return;
+	if (T->IsDead() || FVector::Dist2D(T->GetActorLocation(), GetActorLocation()) > 3200.f)
+	{
+		LockTarget = nullptr;
+		return;
+	}
+	const FVector Aim = T->GetActorLocation() + FVector(0.f, 0.f, 60.f) - (GetActorLocation() + FVector(0.f, 0.f, 60.f));
+	FRotator Want = Aim.Rotation();
+	Want.Pitch = FMath::Clamp(Want.Pitch - 6.f, -35.f, 15.f);
+	Want.Roll = 0.f;
+	PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, Dt, 7.f));
 }
 
 // ------------------------------------------------------------------ Tick
@@ -267,12 +326,29 @@ void AScythePlayer::Tick(float Dt)
 
 	if (Act == EScytheAct::Dead) return;
 
+	if (bFrozen)
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		PlayAnim(AnimIdle, 1.f, true);
+		Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, ScytheSession::Settings.Fov, Dt, 7.f));
+		return;
+	}
+
 	UpdateLook(Dt);
+	if (Pressed(EKeys::Tab, EKeys::MiddleMouseButton) || Pressed(EKeys::Gamepad_RightThumbstick, EKeys::Invalid))
+	{
+		ToggleLock();
+	}
+	UpdateLockOn(Dt);
+	ParryCooldown = FMath::Max(0.f, ParryCooldown - Dt);
+	ParryFlash = FMath::Max(0.f, ParryFlash - Dt * 2.5f);
+	RiposteFlash = FMath::Max(0.f, RiposteFlash - Dt * 1.8f);
+	if (ScytheSession::bBloodDecay) Blood = FMath::Max(0.f, Blood - 2.2f * Dt);
 
 	// Camera shake + fov
 	Boom->SocketOffset = BoomOffsetBase + (Shake > 0.01f ? FMath::VRand() * Shake * 14.f : FVector::ZeroVector);
 	Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, TargetFov, Dt, 7.f));
-	TargetFov = 90.f;
+	TargetFov = ScytheSession::Settings.Fov;
 
 	// Sprint: hold Shift = run (default is jog), Ctrl = walk, tap-then-hold Shift = fast run
 	const double Now = GetWorld()->GetRealTimeSeconds();
@@ -297,7 +373,7 @@ void AScythePlayer::Tick(float Dt)
 	if (bHybrid) WantedSpeed *= 1.1f;
 	if (Act == EScytheAct::Charge) WantedSpeed = 160.f;
 	GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, WantedSpeed, Dt, 10.f);
-	if (bFastRun && bShift && GetVelocity().Size2D() > 600.f) TargetFov = 100.f;
+	if (bFastRun && bShift && GetVelocity().Size2D() > 600.f) TargetFov = ScytheSession::Settings.Fov + 10.f;
 
 	if (Act != EScytheAct::Dodge) DodgeIFrames = FMath::Max(0.f, DodgeIFrames - Dt);
 
@@ -306,6 +382,7 @@ void AScythePlayer::Tick(float Dt)
 	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom);
 	const bool bHybridPressed = Pressed(EKeys::E, EKeys::Gamepad_FaceButton_Top);
 	const bool bHealPressed = Pressed(EKeys::Q, EKeys::Gamepad_FaceButton_Right);
+	const bool bParryPressed = Pressed(EKeys::F, EKeys::Gamepad_RightShoulder);
 	const bool bChargeHeld = Held(EKeys::RightMouseButton, EKeys::Gamepad_LeftTriggerAxis) ||
 		PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.5f;
 
@@ -322,6 +399,10 @@ void AScythePlayer::Tick(float Dt)
 		if (bDodgePressed && DodgeCooldown <= 0.f)
 		{
 			StartDodge(MoveDir);
+		}
+		else if (bParryPressed && ParryCooldown <= 0.f)
+		{
+			StartParry();
 		}
 		else if (bAtkPressed)
 		{
@@ -396,6 +477,17 @@ void AScythePlayer::Tick(float Dt)
 		break;
 	}
 
+	case EScytheAct::Parry:
+	{
+		ActTime += Dt;
+		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.25f);
+		if (ActTime >= ActDuration)
+		{
+			EndAct();
+		}
+		break;
+	}
+
 	default:
 		break;
 	}
@@ -413,14 +505,14 @@ void AScythePlayer::EndAct()
 
 // ------------------------------------------------------------------ Helpers
 
-AScytheEnemy* AScythePlayer::FindEnemy(float Range, const FVector& Dir, float MinDot) const
+AScytheFoe* AScythePlayer::FindEnemy(float Range, const FVector& Dir, float MinDot) const
 {
-	AScytheEnemy* Best = nullptr;
+	AScytheFoe* Best = nullptr;
 	float BestScore = -1e9f;
 	const FVector Loc = GetActorLocation();
-	for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It)
+	for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It)
 	{
-		AScytheEnemy* E = *It;
+		AScytheFoe* E = *It;
 		if (!E || E->IsDead()) continue;
 		FVector To = E->GetActorLocation() - Loc;
 		To.Z = 0.f;
@@ -483,7 +575,7 @@ void AScythePlayer::PlayAt(USoundBase* Sound, const FVector& Loc, float Vol, flo
 {
 	if (Sound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, Loc, Vol, Pitch);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Loc, Vol * ScytheSession::Settings.Volume, Pitch);
 	}
 }
 
@@ -505,7 +597,7 @@ void AScythePlayer::RestoreCollision()
 
 void AScythePlayer::AddBlood(float Amount)
 {
-	Blood = FMath::Clamp(Blood + Amount * BloodGainMult, 0.f, MaxBlood);
+	Blood = FMath::Clamp(Blood + Amount * BloodGainMult * (Amount > 0.f ? ScytheSession::BloodGain() : 1.f), 0.f, MaxBlood);
 }
 
 void AScythePlayer::AddKillReward(bool bExecuted)
@@ -575,7 +667,11 @@ void AScythePlayer::StartAttack()
 	// Aim: input direction, snapped toward a nearby enemy (aim assist)
 	FVector Aim = GetMoveInputWorld();
 	if (Aim.IsNearlyZero()) Aim = GetActorForwardVector();
-	if (AScytheEnemy* T = FindEnemy(520.f, Aim.GetSafeNormal(), 0.2f))
+	if (AScytheFoe* L = LockTarget.Get())
+	{
+		Aim = (L->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+	}
+	else if (AScytheFoe* T = FindEnemy(520.f, Aim.GetSafeNormal(), 0.2f))
 	{
 		Aim = (T->GetActorLocation() - GetActorLocation()).GetSafeNormal();
 	}
@@ -596,9 +692,9 @@ void AScythePlayer::DoAttackSweep()
 	const FVector Loc = GetActorLocation();
 
 	int32 HitCount = 0;
-	for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It)
+	for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It)
 	{
-		AScytheEnemy* E = *It;
+		AScytheFoe* E = *It;
 		if (!E || E->IsDead()) continue;
 
 		FVector To = E->GetActorLocation() - Loc;
@@ -608,11 +704,17 @@ void AScythePlayer::DoAttackSweep()
 		if (D > Reach) continue;
 		if (D > 60.f && FVector::DotProduct(To / D, Fwd) < MinDot) continue;
 
+		const float Mult = E->GetIncomingDamageMultiplier();
+		if (Mult <= 0.f) continue; // invulnerable (boss intro / phase change)
+
 		float Dmg = 140.f + AttackIndex * 45.f;
 		if (bFinisher) Dmg *= 2.1f;
 		Dmg *= DamageMult * (bHybrid ? 1.6f : 1.f) * (1.f + FMath::Min(Combo, 40) * 0.0125f);
-		const bool bCrit = FMath::FRand() < 0.12f;
-		if (bCrit) Dmg *= 1.8f;
+		const bool bRiposte = Mult >= 4.f;
+		const bool bCrit = bRiposte || FMath::FRand() < 0.12f;
+		if (bCrit && !bRiposte) Dmg *= 1.8f;
+		Dmg *= Mult;
+		if (bRiposte) RiposteFlash = 1.f;
 
 		const FVector Knock = (To / FMath::Max(D, 1.f)) * (bFinisher ? 1100.f : 520.f);
 		const FVector Chest = E->GetActorLocation() + FVector(0.f, 0.f, 30.f);
@@ -625,7 +727,7 @@ void AScythePlayer::DoAttackSweep()
 		AddBlood(6.f + (Health < MaxHealth * 0.3f ? 4.f : 0.f));
 		Style += 6.f + Combo * 0.4f + (bFinisher ? 6.f : 0.f);
 		Score += static_cast<int64>(Dmg) * (1 + GetRankIndex());
-		const float Heal = Dmg * (Lifesteal + (bHybrid ? 0.06f : 0.f));
+		const float Heal = ScytheSession::bNoHeal ? 0.f : Dmg * (Lifesteal + (bHybrid ? 0.06f : 0.f));
 		if (Heal > 0.f) Health = FMath::Min(MaxHealth, Health + Heal);
 
 		NotifyHud(Chest + FVector(0.f, 0.f, 60.f), Dmg, bCrit);
@@ -657,15 +759,15 @@ void AScythePlayer::StartDodge(const FVector& InputDir)
 	AddShake(0.2f);
 }
 
-AScytheEnemy* AScythePlayer::GetChargeTarget() const
+AScytheFoe* AScythePlayer::GetChargeTarget() const
 {
 	return ChargeTarget.Get();
 }
 
 bool AScythePlayer::IsChargeTargetExecutable() const
 {
-	const AScytheEnemy* T = ChargeTarget.Get();
-	return T && T->GetHealthRatio() <= 0.35f;
+	const AScytheFoe* T = ChargeTarget.Get();
+	return T && !T->IsBoss() && T->GetHealthRatio() <= 0.35f;
 }
 
 void AScythePlayer::StartCharge()
@@ -694,7 +796,7 @@ void AScythePlayer::UpdateCharge(float Dt, bool bHeld)
 	ChargeTime += Dt;
 	const float Ratio = FMath::Clamp(ChargeTime / ChargeNeeded, 0.f, 1.f);
 	AddShake(0.02f + Ratio * 0.05f);
-	TargetFov = 90.f - 14.f * Ratio;
+	TargetFov = ScytheSession::Settings.Fov - 14.f * Ratio;
 
 	// Pick the target in front of the camera
 	FVector CamDir = GetActorForwardVector();
@@ -702,16 +804,20 @@ void AScythePlayer::UpdateCharge(float Dt, bool bHeld)
 	{
 		CamDir = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
 	}
-	if (!ChargeTarget.IsValid() || ChargeTarget->IsDead())
+	if (AScytheFoe* L = LockTarget.Get())
+	{
+		ChargeTarget = L;
+	}
+	else if (!ChargeTarget.IsValid() || ChargeTarget->IsDead())
 	{
 		ChargeTarget = FindEnemy(2600.f, CamDir, 0.55f);
 	}
 	else
 	{
-		AScytheEnemy* Better = FindEnemy(2600.f, CamDir, 0.55f);
+		AScytheFoe* Better = FindEnemy(2600.f, CamDir, 0.55f);
 		if (Better && Better != ChargeTarget.Get() && ChargeTime < 0.4f) ChargeTarget = Better;
 	}
-	if (AScytheEnemy* T = ChargeTarget.Get())
+	if (AScytheFoe* T = ChargeTarget.Get())
 	{
 		FaceDirection(T->GetActorLocation() - GetActorLocation());
 	}
@@ -719,7 +825,7 @@ void AScythePlayer::UpdateCharge(float Dt, bool bHeld)
 
 void AScythePlayer::ReleaseCharge()
 {
-	AScytheEnemy* T = ChargeTarget.Get();
+	AScytheFoe* T = ChargeTarget.Get();
 	const bool bReady = ChargeTime >= ChargeNeeded && T && !T->IsDead() && Blood >= ChargeCost;
 
 	if (!bReady)
@@ -731,7 +837,7 @@ void AScythePlayer::ReleaseCharge()
 	}
 
 	Blood -= ChargeCost;
-	const bool bExec = T->GetHealthRatio() <= 0.35f;
+	const bool bExec = !T->IsBoss() && T->GetHealthRatio() <= 0.35f;
 
 	// Blink behind the target
 	const FVector OldLoc = GetActorLocation();
@@ -749,6 +855,9 @@ void AScythePlayer::ReleaseCharge()
 	float Dmg = 750.f + ChargeTime * 220.f;
 	Dmg *= DamageMult * (bHybrid ? 1.6f : 1.f);
 	if (bExec) Dmg = FMath::Max(Dmg, T->GetMaxHealth() * 2.f);
+	Dmg *= T->GetIncomingDamageMultiplier();
+	if (T->IsPoiseBroken()) RiposteFlash = 1.f;
+	T->AddPoiseDamage(60.f);
 
 	const FVector Chest = T->GetActorLocation() + FVector(0, 0, 30);
 	const bool bKilled = T->ReceiveHit(Dmg, TFwd * -1.f * 900.f, true, this);
@@ -757,7 +866,7 @@ void AScythePlayer::ReleaseCharge()
 	if (bKilled)
 	{
 		AddKillReward(true);
-		Health = FMath::Min(MaxHealth, Health + MaxHealth * 0.06f);
+		if (!ScytheSession::bNoHeal) Health = FMath::Min(MaxHealth, Health + MaxHealth * 0.06f);
 	}
 	++Combo;
 	ComboTimer = 3.f;
@@ -776,6 +885,18 @@ void AScythePlayer::ReleaseCharge()
 	ActDuration = 0.5f;
 	DodgeIFrames = 0.5f;
 	PlayAnim(AnimAtk[2], 1.8f, false, true);
+}
+
+void AScythePlayer::StartParry()
+{
+	Act = EScytheAct::Parry;
+	ActTime = 0.f;
+	ActDuration = 0.42f;
+	bParryHit = false;
+	ParryCooldown = 0.7f;
+	GetCharacterMovement()->StopMovementImmediately();
+	PlayAnim(AnimCharge, 2.2f, false, true);
+	AddShake(0.1f);
 }
 
 void AScythePlayer::StartHybrid()
@@ -801,7 +922,7 @@ void AScythePlayer::StartHybrid()
 
 void AScythePlayer::DoHeal()
 {
-	if (HealCooldown > 0.f) return;
+	if (HealCooldown > 0.f || ScytheSession::bNoHeal) return;
 	if (Blood < HealCost || Health >= MaxHealth)
 	{
 		if (Blood < HealCost) NeedBloodFlash = 1.f;
@@ -825,6 +946,27 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 		{
 			BeginPerfectDodge();
 		}
+		return 0.f;
+	}
+
+	// Parry: a well-timed guard in the first 0.26s turns the blow back on the attacker's poise.
+	if (Act == EScytheAct::Parry && ActTime < 0.26f)
+	{
+		AScytheFoe* Attacker = Cast<AScytheFoe>(DamageCauser);
+		if (Attacker && !Attacker->IsDead())
+		{
+			Attacker->AddPoiseDamage(Attacker->IsBoss() ? 38.f : 200.f);
+		}
+		ParryFlash = 1.f;
+		bParryHit = true;
+		ParryCooldown = 0.f;
+		AddBlood(14.f);
+		Style += 14.f;
+		Score += 300 * (1 + GetRankIndex());
+		AddShake(0.8f);
+		HitStop(0.09f, 0.05f);
+		AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + GetActorForwardVector() * 70.f + FVector(0.f, 0.f, 60.f), GetActorForwardVector(), 12, 1.2f, 0.8f);
+		PlayAt(SndHit, GetActorLocation(), 0.8f, 1.5f);
 		return 0.f;
 	}
 

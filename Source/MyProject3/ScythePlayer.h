@@ -10,7 +10,7 @@ class UCameraComponent;
 class UPointLightComponent;
 class UAnimSequence;
 class USoundBase;
-class AScytheEnemy;
+class AScytheFoe;
 class APlayerController;
 
 enum class EScytheAct : uint8
@@ -20,6 +20,7 @@ enum class EScytheAct : uint8
 	Dodge,
 	Charge,
 	Power,
+	Parry,
 	Dead
 };
 
@@ -63,9 +64,16 @@ public:
 	bool IsCharging() const { return Act == EScytheAct::Charge; }
 	float GetChargeTime() const { return ChargeTime; }
 	static constexpr float ChargeNeeded = 2.f;
-	AScytheEnemy* GetChargeTarget() const;
+	AScytheFoe* GetChargeTarget() const;
 	bool IsChargeTargetExecutable() const;
 	bool IsDead() const { return Act == EScytheAct::Dead; }
+	bool IsParrying() const { return Act == EScytheAct::Parry; }
+	AScytheFoe* GetLockTarget() const { return LockTarget.Get(); }
+
+	// Set by the director while a menu / cutscene / pause owns the screen.
+	bool bFrozen = false;
+	float ParryFlash = 0.f;   // HUD flash on a successful parry
+	float RiposteFlash = 0.f; // HUD flash on a critical riposte
 
 	float HurtFlash = 0.f;
 	float NeedBloodFlash = 0.f;
@@ -99,6 +107,9 @@ private:
 	void DoAttackSweep();
 	void StartDodge(const FVector& InputDir);
 	void StartCharge();
+	void StartParry();
+	void ToggleLock();
+	void UpdateLockOn(float Dt);
 	void UpdateCharge(float Dt, bool bHeld);
 	void ReleaseCharge();
 	void StartHybrid();
@@ -106,7 +117,7 @@ private:
 	void Die();
 	void EndAct();
 
-	AScytheEnemy* FindEnemy(float Range, const FVector& Dir, float MinDot) const;
+	AScytheFoe* FindEnemy(float Range, const FVector& Dir, float MinDot) const;
 	void FaceDirection(const FVector& Dir);
 
 	// ---- Feel ----
@@ -139,7 +150,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USoundBase> SndHit;
 	UPROPERTY(Transient) TObjectPtr<USoundBase> SndPower;
 
-	TWeakObjectPtr<AScytheEnemy> ChargeTarget;
+	TWeakObjectPtr<AScytheFoe> ChargeTarget;
+	TWeakObjectPtr<AScytheFoe> LockTarget;
+	float ParryCooldown = 0.f;
+	bool bParryHit = false;
 	TMap<FKey, bool> KeyPrev;
 
 	EScytheAct Act = EScytheAct::Free;

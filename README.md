@@ -52,12 +52,26 @@ The enemies in this world are relentless. They hunt, they don't just follow.
 
 ##  Blood Devil Arena (C++ gameplay layer)
 
-The project now has a C++ module (`Source/MyProject3`) that turns the prototype into a wave-survival arena, inspired by blood-fuelled devil-hybrid manga action. It runs on top of **any** map (it takes over the player at BeginPlay), so no Blueprint/level changes are required.
+The project has a C++ module (`Source/MyProject3`) that turns the prototype into a full action game: main menu, a 5-stage run, hard fights against devils, and Elden-Ring-style bosses. It runs on top of **any** map (a world subsystem takes over the player at BeginPlay), so no Blueprint/level changes are required. Stage arenas are built in code, far away from your own level.
+
+> **Status: written without access to Unreal, never compiled or run.** Build it, and if the compiler complains, paste the errors back and they get fixed.
 
 ### Getting started
 1. Right-click `MyProject3.uproject` -> **Generate Visual Studio project files**, open the solution and build the `MyProject3Editor` target (or just open the `.uproject` and accept "rebuild").
-2. On first editor start, `Content/Python/init_unreal.py` generates `M_Blood` and `PP_InkOutline` in `/Game/Materials` (blood material + cel-shade/ink-outline post process). Needs the *Python Editor Script Plugin* (enabled in the `.uproject`).
-3. Press Play on `Lvl_ThirdPerson` (or any map with a floor).
+2. On first editor start, `Content/Python/init_unreal.py` generates `M_Blood` and `PP_InkOutline` in `/Game/Materials` (blood material + cel-shade/ink-outline post process). Needs the *Python Editor Script Plugin* (enabled in the `.uproject`). Without it the game falls back to plain tinted materials.
+3. Press Play on `Lvl_ThirdPerson` (or any map with a floor). The title menu appears.
+
+### The game
+*   **Menu:** Start Run -> pick **Easy / Normal / Hard / Nightmare**; **Weekly Challenge** (fixed seed per ISO week: two random modifiers out of *No healing*, *Glass cannon*, *Blood decays*, *Frenzied devils*, always Hard, own leaderboard); **Leaderboard** (top 10 per difficulty and per week, saved locally); **Settings** (sensitivity, FOV, gore, volume). Keyboard, gamepad or mouse. `Esc` pauses.
+*   **Run:** 5 stages. Each stage = 2-3 waves, then the **fog gate** opens; walk into it to face that stage's devil. Blessings (1/2/3) between waves and after every boss.
+    1. **Rain Alley** - boss *Gorewarden*: hulking butcher, chainsaw-bar arms, a saw for a heart.
+    2. **Blood Canal** - boss *Leech Queen*: lanky, mouths for hands, hair of tendrils, leech-mouth chest.
+    3. **Ruined Cathedral** - boss *Hollow Bellringer*: the bell is his body, the rim is a ring of fangs, spiked bell on a chain.
+    4. **Slaughterhouse** - boss *Rain Stalker*: fast digitigrade predator with serrated blade claws.
+    5. **The Abyss** - boss *The Abyssal Scythe*: saw-blade halo, chainsaw wings, a giant chain-scythe, three phases.
+    All devils are original designs, built from engine primitives and animated in code (spinning saw discs, scrolling chain teeth, writhing tendrils, procedural attack poses). Generated GLB models can replace them later.
+*   **Boss fights:** long telegraphs (floor markers show the danger area, eyes burn brighter), recovery = punish window, **phases** (new moves, speed-up, minions spawn), **poise bar**: heavy hits, Abyssal Charge and **parries** fill it; when it breaks the boss kneels and takes x6 damage (**riposte**). Bosses cannot be executed.
+*   **Score:** combat score x style rank, devil bonus, speed bonus, x difficulty multiplier (0.5 / 1 / 1.5 / 2.5).
 
 ### Controls
 | Input | Action |
@@ -66,15 +80,20 @@ The project now has a C++ module (`Source/MyProject3`) that turns the prototype 
 | Shift / tap-then-hold Shift / Ctrl | Run / **fast run** / walk |
 | LMB | 3-hit combo (3rd hit = finisher), buffered, with aim assist |
 | Space | Dodge with i-frames (dodge right before a hit = **perfect dodge**: bullet time + blood) |
-| Hold RMB 2s | **Abyssal Charge**: mark (skull / skull-with-X), blink behind the target, execute low-HP enemies. Costs 20 blood |
+| F | **Parry** (first ~0.25s): turns a hit back on the attacker's poise. Misses leave you open |
+| Tab / MMB | **Lock-on** (toggle) |
+| Hold RMB 2s | **Abyssal Charge**: mark, blink behind the target, execute low-HP minions; big poise damage on bosses. Costs 20 blood |
 | E | **Hybrid Form** (50 blood): faster, harder-hitting, lifesteal, red aura |
 | Q | Blood heal (40 blood, +25% HP) |
-| 1 / 2 / 3 | Pick a blessing between waves |
-| R | Restart after death |
-Gamepad equivalents are mapped as well.
+| 1 / 2 / 3 or click | Pick a blessing |
+| Esc | Pause |
+Gamepad equivalents are mapped as well (parry = right shoulder, lock-on = right stick click, pause = Start).
 
 ### Systems
-*   **Blood as a resource:** hits, perfect dodges and kills fill it; spending it is the power curve. Low HP boosts blood gain.
+*   **Blood as a resource:** hits, perfect dodges, parries and kills fill it; spending it is the power curve.
 *   **Style rank (D -> SSS)** and combo counter feed the score.
-*   **Waves:** grunts, lungers (gap-closing), brutes (poise/armor) and a devil boss every 5th wave; enemies circle, telegraph (red eyes + "!") and limit simultaneous attackers.
+*   **Minions:** grunts, lungers (gap-closing), brutes (poise/armor), mini-devils; they circle, telegraph (red eyes + "!") and limit simultaneous attackers.
 *   **Look:** rain, lightning, red/black grading, vignette/grain, glowing devil eyes, physical blood droplets and floor splats, optional ink outline + posterize post-process.
+
+### Source map
+`ScytheDirector` (flow: menus, run, stages, results) - `ScytheArena` + `ScytheStages.h` (stage arenas) - `ScytheBoss` + `ScytheBossVisuals.cpp` (boss AI and procedural models) - `ScytheEnemy` / `ScytheFoe` (minions / shared base) - `ScythePlayer` - `ScytheHUD` (menus + HUD) - `ScytheSave` (leaderboard + settings) - `ScytheSession` (difficulty, weekly modifiers, settings that survive restarts).
