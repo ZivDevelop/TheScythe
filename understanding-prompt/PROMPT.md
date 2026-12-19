@@ -1,7 +1,13 @@
 # Understanding prompt - paste this into a fresh local Claude Code session
 
 You are taking over **TheScythe**, an Unreal Engine 5.7 project (module `MyProject3`, macro `MYPROJECT3_API`).
-Work on branch `claude/kind-noether-rt6te7` (check it out first). Do not open a PR unless I ask.
+
+## 0. Get the code first
+The code lives on GitHub: `https://github.com/ZivDevelop/TheScythe`, branch `claude/kind-noether-rt6te7` (NOT main).
+- If the folder is not on this machine yet: `git clone https://github.com/ZivDevelop/TheScythe.git`, `cd TheScythe`, `git checkout claude/kind-noether-rt6te7`.
+- If it already exists: `git fetch origin` then `git checkout claude/kind-noether-rt6te7` and `git pull`.
+- Confirm with `git log --oneline -5` that the newest commit is "Polish: cap live blood droplets, boss camera framing on lock-on" or later.
+Do not open a PR unless I ask. Push only to that branch.
 
 ## 1. Read first (in this order)
 1. `README.md` - especially "Blood Devil Arena", Controls, Audio, Source map.
