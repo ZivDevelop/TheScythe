@@ -1,0 +1,183 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "InputCoreTypes.h"
+#include "GameFramework/Character.h"
+#include "ScythePlayer.generated.h"
+
+class USpringArmComponent;
+class UCameraComponent;
+class UPointLightComponent;
+class UAnimSequence;
+class USoundBase;
+class AScytheEnemy;
+class APlayerController;
+
+enum class EScytheAct : uint8
+{
+	Free,
+	Attack,
+	Dodge,
+	Charge,
+	Power,
+	Dead
+};
+
+// The Scythe Hybrid. Fast 3-hit combo, dodge with i-frames, blood meter, Hybrid Form,
+// and the Abyssal Charge (hold RMB 2s -> blink behind the target).
+UCLASS()
+class MYPROJECT3_API AScythePlayer : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AScythePlayer();
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, class AController* EventInstigator, AActor* DamageCauser) override;
+
+	// ---- Stats (read by the HUD / director) ----
+	float Health = 10000.f;
+	float MaxHealth = 10000.f;
+	float Blood = 30.f;
+	float MaxBlood = 100.f;
+	int32 Combo = 0;
+	float ComboTimer = 0.f;
+	float Style = 0.f;
+	int64 Score = 0;
+	int32 Kills = 0;
+
+	// Upgrades (picked between waves)
+	float DamageMult = 1.f;
+	float BloodGainMult = 1.f;
+	float DodgeCooldownMult = 1.f;
+	float Lifesteal = 0.f;
+
+	// Hybrid Form
+	bool bHybrid = false;
+	float HybridTimeLeft = 0.f;
+
+	// Abyssal Charge info for the HUD
+	bool IsCharging() const { return Act == EScytheAct::Charge; }
+	float GetChargeTime() const { return ChargeTime; }
+	static constexpr float ChargeNeeded = 2.f;
+	AScytheEnemy* GetChargeTarget() const;
+	bool IsChargeTargetExecutable() const;
+	bool IsDead() const { return Act == EScytheAct::Dead; }
+
+	float HurtFlash = 0.f;
+	float NeedBloodFlash = 0.f;
+
+	FString GetRankName() const;
+	float GetRankProgress() const;
+	int32 GetRankIndex() const;
+
+	void ApplyUpgrade(int32 Id);
+	void AddBlood(float Amount);
+	void AddKillReward(bool bExecuted);
+
+	static constexpr float HybridCost = 50.f;
+	static constexpr float HealCost = 40.f;
+	static constexpr float ChargeCost = 20.f;
+
+private:
+	// ---- Setup ----
+	void LoadAssets();
+	void PlayAnim(UAnimSequence* Anim, float Rate, bool bLoop, bool bForce = false);
+	void UpdateLocomotionAnim();
+
+	// ---- Input (polled; no input assets required) ----
+	bool Pressed(const FKey& A, const FKey& B);
+	bool Held(const FKey& A, const FKey& B) const;
+	FVector GetMoveInputWorld() const;
+	void UpdateLook(float Dt);
+
+	// ---- Actions ----
+	void StartAttack();
+	void DoAttackSweep();
+	void StartDodge(const FVector& InputDir);
+	void StartCharge();
+	void UpdateCharge(float Dt, bool bHeld);
+	void ReleaseCharge();
+	void StartHybrid();
+	void DoHeal();
+	void Die();
+	void EndAct();
+
+	AScytheEnemy* FindEnemy(float Range, const FVector& Dir, float MinDot) const;
+	void FaceDirection(const FVector& Dir);
+
+	// ---- Feel ----
+	void AddShake(float Amount);
+	void HitStop(float RealSeconds, float Dilation);
+	void EndHitStop();
+	void PlayAt(USoundBase* Sound, const FVector& Loc, float Vol = 1.f, float Pitch = 1.f);
+	void NotifyHud(const FVector& Loc, float Dmg, bool bCrit);
+	void RestoreCollision();
+
+private:
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<USpringArmComponent> Boom;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UCameraComponent> Cam;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UPointLightComponent> Aura;
+
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimIdle;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimWalk;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimRun;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimFast;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimAtk[3];
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimCharge;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimPower;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> CurAnim;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> SndSwing[2];
+	UPROPERTY(Transient) TObjectPtr<USoundBase> SndHit;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> SndPower;
+
+	TWeakObjectPtr<AScytheEnemy> ChargeTarget;
+	TMap<FKey, bool> KeyPrev;
+
+	EScytheAct Act = EScytheAct::Free;
+	float ActTime = 0.f;
+	float ActDuration = 0.f;
+
+	// attack
+	int32 AttackIndex = 0;
+	float SinceLastAttack = 99.f;
+	bool bHitDone = false;
+	bool bBuffered = false;
+
+	// dodge
+	float DodgeCooldown = 0.f;
+	float DodgeIFrames = 0.f;
+	FVector DodgeDir = FVector::ForwardVector;
+
+	// charge
+	float ChargeTime = 0.f;
+	bool bChargeHeldPrev = false;
+
+	// movement
+	bool bShiftPrev = false;
+	float ShiftDownTime = 0.f;
+	float LastShiftTap = -10.f;
+	bool bFastRun = false;
+
+	// feel
+	float Shake = 0.f;
+	float HealCooldown = 0.f;
+	float TargetFov = 90.f;
+	FTimerHandle HitStopTimer;
+	bool bSlowmo = false;
+	FTimerHandle SlowmoTimer;
+
+	void EndSlowmo();
+	void BeginPerfectDodge();
+
+	TWeakObjectPtr<APlayerController> PCache;
+	FVector BoomOffsetBase = FVector(0.f, 55.f, 85.f);
+};
