@@ -257,10 +257,10 @@ void AScythePlayer::ToggleLock()
 		if (D > 2400.f || D < 1.f) continue;
 		const float Dot = FVector::DotProduct(To / D, CamDir);
 		if (Dot < 0.25f) continue;
-		const float Score = Dot * 700.f - D + (E->IsBoss() ? 600.f : 0.f);
-		if (Score > BestScore)
+		const float Rating = Dot * 700.f - D + (E->IsBoss() ? 600.f : 0.f);
+		if (Rating > BestScore)
 		{
-			BestScore = Score;
+			BestScore = Rating;
 			Best = E;
 		}
 	}
@@ -528,10 +528,10 @@ AScytheFoe* AScythePlayer::FindEnemy(float Range, const FVector& Dir, float MinD
 		if (D > Range || D < 1.f) continue;
 		const float Dot = FVector::DotProduct(To / D, Dir);
 		if (Dot < MinDot) continue;
-		const float Score = Dot * 400.f - D;
-		if (Score > BestScore)
+		const float Rating = Dot * 400.f - D;
+		if (Rating > BestScore)
 		{
-			BestScore = Score;
+			BestScore = Rating;
 			Best = E;
 		}
 	}

@@ -35,7 +35,7 @@ UMaterialInstanceDynamic* AScytheArena::ColorMat(const FLinearColor& Color)
 	return MID;
 }
 
-AStaticMeshActor* AScytheArena::Box(const FVector& Center, const FVector& HalfExtent, const FLinearColor& Color, bool bCollide, bool bGlow, bool bHidden)
+AStaticMeshActor* AScytheArena::Box(const FVector& Center, const FVector& HalfExtent, const FLinearColor& Color, bool bCollide, bool bGlow, bool bStartHidden)
 {
 	UWorld* W = GetWorld();
 	UStaticMesh* Cube = Shape(TEXT("Cube"));
@@ -69,7 +69,7 @@ AStaticMeshActor* AScytheArena::Box(const FVector& Center, const FVector& HalfEx
 
 	C->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	C->SetCastShadow(bCollide);
-	if (bHidden) A->SetActorHiddenInGame(true);
+	if (bStartHidden) A->SetActorHiddenInGame(true);
 
 	Parts.Add(A);
 	return A;

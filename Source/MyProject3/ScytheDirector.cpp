@@ -155,21 +155,21 @@ void UScytheDirector::BuildMood()
 	}
 
 	// Heavier, murkier air
-	AExponentialHeightFog* Fog = nullptr;
+	AExponentialHeightFog* FogActor = nullptr;
 	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
 	{
-		Fog = *It;
+		FogActor = *It;
 		break;
 	}
-	if (!Fog)
+	if (!FogActor)
 	{
-		Fog = W->SpawnActor<AExponentialHeightFog>(AExponentialHeightFog::StaticClass(), FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, SP);
+		FogActor = W->SpawnActor<AExponentialHeightFog>(AExponentialHeightFog::StaticClass(), FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, SP);
 	}
-	if (Fog && Fog->GetComponent())
+	if (FogActor && FogActor->GetComponent())
 	{
-		Fog->GetComponent()->SetFogDensity(0.045f);
+		FogActor->GetComponent()->SetFogDensity(0.045f);
 	}
-	this->Fog = Fog;
+	Fog = FogActor;
 }
 
 void UScytheDirector::UpdateMood(float Dt)

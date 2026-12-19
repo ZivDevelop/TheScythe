@@ -103,10 +103,10 @@ void AScytheHUD::DrawEdgeBlood(float Strength)
 	if (!Canvas || Strength <= 0.01f) return;
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
-	const int32 Layers = 10;
-	for (int32 i = 0; i < Layers; ++i)
+	const int32 NumLayers = 10;
+	for (int32 i = 0; i < NumLayers; ++i)
 	{
-		const float A = Strength * (1.f - i / static_cast<float>(Layers)) * 0.22f;
+		const float A = Strength * (1.f - i / static_cast<float>(NumLayers)) * 0.22f;
 		const float Th = 6.f + i * 16.f;
 		const FLinearColor C(0.55f, 0.0f, 0.02f, A);
 		DrawRect(C, 0.f, 0.f, W, Th);

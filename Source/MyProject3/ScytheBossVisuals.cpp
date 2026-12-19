@@ -54,12 +54,12 @@ UMaterialInterface* AScytheBoss::GetMat(const FLinearColor& Color, bool bGlow)
 
 UStaticMeshComponent* AScytheBoss::MakePart(USceneComponent* Parent, const TCHAR* ShapeName, const FVector& Loc, const FVector& SizeUU, const FRotator& Rot, const FLinearColor& Color, bool bGlow)
 {
-	UStaticMesh* Mesh = AScytheArena::Shape(ShapeName);
-	if (!Mesh) return nullptr;
+	UStaticMesh* ShapeMesh = AScytheArena::Shape(ShapeName);
+	if (!ShapeMesh) return nullptr;
 
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 	C->SetMobility(EComponentMobility::Movable);
-	C->SetStaticMesh(Mesh);
+	C->SetStaticMesh(ShapeMesh);
 	C->SetupAttachment(Parent);
 	C->RegisterComponent();
 	C->SetRelativeLocation(Loc);
@@ -105,10 +105,10 @@ void AScytheBoss::AddMouth(USceneComponent* P, const FVector& Center, float Widt
 	AddTeeth(P, Center + FVector(0.f, 0.f, -Gap * 0.5f), Width, Count - 1, Len * 0.9f, Thick, false, Seed + 7);
 }
 
-void AScytheBoss::AddEye(USceneComponent* P, const FVector& Loc, float Size)
+void AScytheBoss::AddEye(USceneComponent* P, const FVector& Loc, float EyeSize)
 {
-	MakePart(P, TEXT("Sphere"), Loc - FVector(Size * 0.15f, 0.f, 0.f), FVector(Size * 1.7f), FRotator::ZeroRotator, CDark * 0.3f, false); // socket
-	MakePart(P, TEXT("Sphere"), Loc + FVector(Size * 0.15f, 0.f, 0.f), FVector(Size * 1.15f), FRotator::ZeroRotator, CAccent, true);       // burning iris
+	MakePart(P, TEXT("Sphere"), Loc - FVector(EyeSize * 0.15f, 0.f, 0.f), FVector(EyeSize * 1.7f), FRotator::ZeroRotator, CDark * 0.3f, false); // socket
+	MakePart(P, TEXT("Sphere"), Loc + FVector(EyeSize * 0.15f, 0.f, 0.f), FVector(EyeSize * 1.15f), FRotator::ZeroRotator, CAccent, true);       // burning iris
 }
 
 // ------------------------------------------------------------------ chainsaw / saw parts
@@ -168,14 +168,14 @@ void AScytheBoss::AddSawDisc(USceneComponent* P, const FVector& Center, float Ra
 // ------------------------------------------------------------------ organic parts
 
 // Returns the last pivot so something can be attached to the tip.
-USceneComponent* AScytheBoss::AddTentacle(USceneComponent* P, const FVector& Origin, const FRotator& BaseRot, float Len, int32 Segs, float Thick, const FLinearColor& Col, float Phase, float Amp, float Curl, bool bTipGlow)
+USceneComponent* AScytheBoss::AddTentacle(USceneComponent* P, const FVector& Origin, const FRotator& BaseRot, float Len, int32 Segs, float Thick, const FLinearColor& Col, float PhaseOffset, float Amp, float Curl, bool bTipGlow)
 {
 	USceneComponent* Cur = MakePivot(P, Origin);
 	Cur->SetRelativeRotation(BaseRot);
 
 	FTentacleAnim T;
 	T.Base = BaseRot;
-	T.Phase = Phase;
+	T.Phase = PhaseOffset;
 	T.Amp = Amp;
 	T.Curl = Curl;
 

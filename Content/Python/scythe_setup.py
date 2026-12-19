@@ -95,7 +95,14 @@ def make_ink_outline():
     if not mat:
         return
     mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
-    mat.set_editor_property("blendable_location", unreal.BlendableLocation.BL_AFTER_TONEMAPPING)
+    # The enum member name differs between engine versions (BL_AFTER_TONEMAPPING in 5.7, renamed since),
+    # so look it up by meaning instead of by exact name.
+    loc_names = [n for n in dir(unreal.BlendableLocation) if "AFTER" in n.upper() and "TONEMAP" in n.upper()]
+    if not loc_names:
+        unreal.log_warning("[Scythe] no 'after tonemapping' member in BlendableLocation: " + ", ".join(
+            n for n in dir(unreal.BlendableLocation) if not n.startswith("_")))
+        return
+    mat.set_editor_property("blendable_location", getattr(unreal.BlendableLocation, loc_names[0]))
 
     uv = _node(mat, unreal.MaterialExpressionTextureCoordinate, -1800, 0)
 
