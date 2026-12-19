@@ -366,8 +366,11 @@ void AScytheEnemy::ResolveStrike()
 
 	if (bHit)
 	{
-		P->TakeDamage(Damage, FDamageEvent(), nullptr, this);
-		P->LaunchCharacter(Dir * 420.f + FVector(0.f, 0.f, 120.f), true, true);
+		const float Dealt = P->TakeDamage(Damage, FDamageEvent(), nullptr, this);
+		if (Dealt > 0.f)
+		{
+			P->LaunchCharacter(Dir * 420.f + FVector(0.f, 0.f, 120.f), true, true);
+		}
 	}
 }
 

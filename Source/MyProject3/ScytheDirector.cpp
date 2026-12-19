@@ -10,6 +10,8 @@
 #include "ScytheSession.h"
 #include "ScytheSave.h"
 #include "ScytheStages.h"
+#include "ScytheAudio.h"
+#include "Components/AudioComponent.h"
 
 #include "Engine/World.h"
 #include "Engine/PostProcessVolume.h"
@@ -430,8 +432,15 @@ void UScytheDirector::EnterMainMenu()
 	ShowCursor(true);
 }
 
+void UScytheDirector::MenuHover(int32 Index)
+{
+	if (Index != MenuIndex) ScytheAudio::Play2D(GetWorld(), TEXT("ui_move"), 0.5f);
+	MenuIndex = Index;
+}
+
 void UScytheDirector::MenuActivate(int32 Index)
 {
+	ScytheAudio::Play2D(GetWorld(), TEXT("ui_select"), 0.7f);
 	if (bPaused)
 	{
 		switch (Index)
@@ -542,6 +551,7 @@ void UScytheDirector::UpdateMenuInput()
 	const bool bOk = EdgePressed(EKeys::Enter) | EdgePressed(EKeys::SpaceBar) | EdgePressed(EKeys::Gamepad_FaceButton_Bottom);
 	const bool bBack = EdgePressed(EKeys::BackSpace) | EdgePressed(EKeys::Gamepad_FaceButton_Right);
 
+	if (bUp || bDown) ScytheAudio::Play2D(GetWorld(), TEXT("ui_move"), 0.5f);
 	if (bUp) MenuIndex = (MenuIndex - 1 + Count) % Count;
 	if (bDown) MenuIndex = (MenuIndex + 1) % Count;
 	MenuIndex = FMath::Clamp(MenuIndex, 0, Count - 1);
@@ -754,6 +764,7 @@ void UScytheDirector::BeginBossIntro()
 	Flow = EScytheFlow::BossIntro;
 	FlowTime = 0.f;
 	BannerTitle.Reset();
+	ScytheAudio::Play2D(W, TEXT("boss_roar"), 1.f, 1.f);
 }
 
 void UScytheDirector::OnBossPhase(AScytheBoss* B, int32 NewPhase)
@@ -777,6 +788,7 @@ void UScytheDirector::OnBossKilled(AScytheBoss* B)
 	SlowmoRemain = 1.6f;
 	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
 	SetBanner(TEXT("DEVIL SLAIN"), B ? B->GetFoeName() : FString());
+	ScytheAudio::Play2D(GetWorld(), TEXT("boss_death"), 1.f, 1.f);
 
 	// the lesser devils die with their master
 	for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It)
@@ -872,12 +884,78 @@ void UScytheDirector::SpawnEnemy(uint8 Type)
 
 // -------------------------------------------------------------- Tick
 
+void UScytheDirector::SetMusic(const TCHAR* Name)
+{
+	if (CurrentMusic == FName(Name)) return;
+	CurrentMusic = FName(Name);
+
+	if (MusicComp)
+	{
+		MusicComp->bAutoDestroy = true;
+		MusicComp->FadeOut(0.9f, 0.f);
+		MusicComp = nullptr;
+	}
+	if (USoundBase* S = ScytheAudio::Get(Name))
+	{
+		MusicComp = UGameplayStatics::SpawnSound2D(GetWorld(), S, 0.01f, 1.f, 0.f, nullptr, false, false);
+		if (MusicComp)
+		{
+			MusicComp->bIsUISound = true; // keeps playing while the game is paused
+			MusicComp->FadeIn(1.2f, 1.f);
+		}
+	}
+}
+
+void UScytheDirector::UpdateAudio(float Dt)
+{
+	switch (Flow)
+	{
+	case EScytheFlow::MainMenu:
+	case EScytheFlow::DifficultyPick:
+	case EScytheFlow::Leaderboard:
+	case EScytheFlow::Settings:
+	case EScytheFlow::Results:
+		SetMusic(TEXT("music_menu"));
+		break;
+	case EScytheFlow::BossIntro:
+	case EScytheFlow::BossFight:
+		SetMusic(TEXT("music_boss"));
+		break;
+	case EScytheFlow::Intermission:
+	case EScytheFlow::Active:
+	case EScytheFlow::GateOpen:
+	case EScytheFlow::StageClear:
+		SetMusic(TEXT("music_combat"));
+		break;
+	default: // Dying: let the current track fade naturally
+		break;
+	}
+
+	const float Vol = ScytheSession::Settings.Volume;
+	if (MusicComp) MusicComp->SetVolumeMultiplier(0.55f * Vol);
+
+	if (!RainComp)
+	{
+		if (USoundBase* Rain = ScytheAudio::Get(TEXT("rain_loop")))
+		{
+			RainComp = UGameplayStatics::SpawnSound2D(GetWorld(), Rain, 0.01f, 1.f, 0.f, nullptr, false, false);
+			if (RainComp)
+			{
+				RainComp->bIsUISound = true;
+				RainComp->FadeIn(2.f, 1.f);
+			}
+		}
+	}
+	if (RainComp) RainComp->SetVolumeMultiplier(0.3f * Vol);
+}
+
 void UScytheDirector::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	if (Flow == EScytheFlow::Setup) return;
 
 	const float RealDt = FApp::GetDeltaTime();
+	UpdateAudio(RealDt);
 	const bool bEsc = EdgePressed(EKeys::Escape) || EdgePressed(EKeys::Gamepad_Special_Right);
 
 	// ---- pause ----

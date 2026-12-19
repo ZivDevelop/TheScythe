@@ -6,6 +6,7 @@
 #include "ScytheProjectile.h"
 #include "ScytheSession.h"
 #include "ScytheStages.h"
+#include "ScytheAudio.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -240,6 +241,7 @@ void AScytheBoss::EnterPhase(int32 NewPhase)
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	GetCharacterMovement()->StopMovementImmediately();
 
+	ScytheAudio::PlayAt(GetWorld(), TEXT("boss_roar"), GetActorLocation(), 1.f, 1.1f);
 	MoveSpeed *= 1.12f;
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 	for (FBossMove& M : Moves) M.Windup *= 0.92f;
@@ -335,6 +337,7 @@ void AScytheBoss::BeginWindup(const FBossMove& M)
 	State = EBossState::Windup;
 	StateTime = 0.f;
 	GetCharacterMovement()->StopMovementImmediately();
+	ScytheAudio::PlayAt(GetWorld(), TEXT("boss_windup"), GetActorLocation(), 0.8f, FMath::FRandRange(0.9f, 1.1f));
 
 	if (AScythePlayer* P = GetTarget())
 	{
@@ -349,6 +352,11 @@ void AScytheBoss::BeginActive()
 	StateTime = 0.f;
 	bHitDone = false;
 	StartPos = GetActorLocation();
+
+	if (Current.Shape == BossShape::Slam || Current.Shape == BossShape::Leap)
+	{
+		ScytheAudio::PlayAt(GetWorld(), TEXT("boss_slam"), GetActorLocation(), 1.f, FMath::FRandRange(0.9f, 1.05f));
+	}
 
 	switch (Current.Shape)
 	{

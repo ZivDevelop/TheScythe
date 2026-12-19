@@ -95,5 +95,8 @@ Gamepad equivalents are mapped as well (parry = right shoulder, lock-on = right 
 *   **Minions:** grunts, lungers (gap-closing), brutes (poise/armor), mini-devils; they circle, telegraph (red eyes + "!") and limit simultaneous attackers.
 *   **Look:** rain, lightning, red/black grading, vignette/grain, glowing devil eyes, physical blood droplets and floor splats, optional ink outline + posterize post-process.
 
+### Audio
+`SourceAssets/Audio/*.wav` (AI-generated SFX + 3 music tracks, plus a procedural rain loop) are imported to `/Game/Audio` automatically on editor start by `Content/Python/import_audio.py` (music + rain are set to loop). `ScytheAudio.h` loads them by name and silently skips anything missing: menu music in menus/results, combat music in waves, boss music in boss fights, rain bed everywhere, and SFX for boss roar / wind-up / slam / death, parry, flesh hits and menu ticks. Volume follows the Settings slider. The music tracks were generated with automatic lyrics, so a track may contain vocals; regenerate or swap the WAV (same filename) if that bothers you.
+
 ### Source map
-`ScytheDirector` (flow: menus, run, stages, results) - `ScytheArena` + `ScytheStages.h` (stage arenas) - `ScytheBoss` + `ScytheBossVisuals.cpp` (boss AI and procedural models) - `ScytheEnemy` / `ScytheFoe` (minions / shared base) - `ScythePlayer` - `ScytheHUD` (menus + HUD) - `ScytheSave` (leaderboard + settings) - `ScytheSession` (difficulty, weekly modifiers, settings that survive restarts).
+`ScytheDirector` (flow: menus, run, stages, results) - `ScytheArena` + `ScytheStages.h` (stage arenas) - `ScytheBoss` + `ScytheBossVisuals.cpp` (boss AI and procedural models) - `ScytheEnemy` / `ScytheFoe` (minions / shared base) - `ScythePlayer` - `ScytheHUD` (menus + HUD) - `ScytheSave` (leaderboard + settings) - `ScytheAudio.h` (null-safe sound helpers) - `ScytheSession` (difficulty, weekly modifiers, settings that survive restarts).

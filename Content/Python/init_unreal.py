@@ -18,6 +18,11 @@ def _tick(delta_time):
         scythe_setup.run()
     except Exception as exc:  # never break editor startup
         unreal.log_warning("[Scythe] setup script failed: %s" % exc)
+    try:
+        import import_audio
+        import_audio.run()
+    except Exception as exc:
+        unreal.log_warning("[Scythe] audio import failed: %s" % exc)
 
 
 _state["handle"] = unreal.register_slate_post_tick_callback(_tick)

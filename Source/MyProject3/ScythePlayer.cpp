@@ -4,6 +4,7 @@
 #include "ScytheBlood.h"
 #include "ScytheHUD.h"
 #include "ScytheSession.h"
+#include "ScytheAudio.h"
 
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -738,6 +739,7 @@ void AScythePlayer::DoAttackSweep()
 	if (HitCount > 0)
 	{
 		PlayAt(SndHit, Loc, 0.9f, bFinisher ? 0.85f : FMath::FRandRange(0.95f, 1.1f));
+		ScytheAudio::PlayAt(GetWorld(), TEXT("hit_flesh"), Loc, bFinisher ? 0.9f : 0.5f, bFinisher ? 0.8f : FMath::FRandRange(0.9f, 1.2f));
 		AddShake(bFinisher ? 0.9f : 0.35f);
 		HitStop(bFinisher ? 0.10f : 0.055f, bFinisher ? 0.04f : 0.06f);
 	}
@@ -967,6 +969,7 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 		HitStop(0.09f, 0.05f);
 		AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + GetActorForwardVector() * 70.f + FVector(0.f, 0.f, 60.f), GetActorForwardVector(), 12, 1.2f, 0.8f);
 		PlayAt(SndHit, GetActorLocation(), 0.8f, 1.5f);
+		ScytheAudio::PlayAt(GetWorld(), TEXT("parry"), GetActorLocation(), 1.f, FMath::FRandRange(0.95f, 1.1f));
 		return 0.f;
 	}
 

@@ -11,6 +11,7 @@ class AScytheBoss;
 class AScytheArena;
 class APostProcessVolume;
 class AExponentialHeightFog;
+class UAudioComponent;
 
 enum class EScytheFlow : uint8
 {
@@ -92,7 +93,7 @@ public:
 	void MenuActivate(int32 Index);
 	void MenuAdjust(int32 Dir);
 	void MenuBack();
-	void MenuHover(int32 Index) { MenuIndex = Index; }
+	void MenuHover(int32 Index);
 	void PickUpgrade(int32 Slot);
 	FString LeaderboardKey() const;
 	static const TCHAR* LbTabName(int32 Tab);
@@ -143,6 +144,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<APostProcessVolume> PostVolume;
+
+	// ---- audio ----
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> MusicComp;
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> RainComp;
+	FName CurrentMusic;
+	void UpdateAudio(float Dt);
+	void SetMusic(const TCHAR* Name);
 
 	TArray<uint8> Queue;
 	TMap<FKey, bool> KeyPrev;
