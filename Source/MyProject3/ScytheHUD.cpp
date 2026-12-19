@@ -412,15 +412,17 @@ void AScytheHUD::DrawResults(UScytheDirector* D, float T)
 
 	const float X0 = W * 0.34f;
 	const float X1 = W * 0.66f;
-	float Y = H * 0.32f;
+	// The rows use fixed pixel steps, so shrink them on short screens or the record line runs into the buttons.
+	const float Sc = FMath::Clamp(H / 1080.f, 0.62f, 1.f);
+	float Y = H * (Sc < 1.f ? 0.28f : 0.32f);
 	auto Line = [&](const FString& L, const FString& V, bool bBig)
 	{
-		const float S = bBig ? 1.7f : 1.15f;
+		const float S = (bBig ? 1.7f : 1.15f) * FMath::Max(Sc, 0.75f);
 		Txt(L, X0, Y, FLinearColor(0.75f, 0.7f, 0.65f, Fade), S, false);
 		float TW = 0.f, TH = 0.f;
 		GetTextSize(V, TW, TH, GEngine->GetMediumFont(), S);
 		Txt(V, X1 - TW, Y, bBig ? FLinearColor(1.f, 0.85f, 0.45f, Fade) : FLinearColor(0.95f, 0.92f, 0.85f, Fade), S, false);
-		Y += bBig ? 62.f : 40.f;
+		Y += (bBig ? 62.f : 40.f) * Sc;
 	};
 	Line(TEXT("Stages cleared"), FString::Printf(TEXT("%d / %d"), R.Stages, ScytheStages::Count), false);
 	Line(TEXT("Combat score"), FString::Printf(TEXT("%lld"), R.BaseScore), false);
@@ -428,7 +430,7 @@ void AScytheHUD::DrawResults(UScytheDirector* D, float T)
 	Line(TEXT("Speed bonus"), FString::Printf(TEXT("%lld"), R.TimeBonus), false);
 	Line(TEXT("Difficulty multiplier"), FString::Printf(TEXT("x %.1f"), ScytheSession::ScoreMult()), false);
 	DrawRect(FLinearColor(0.7f, 0.05f, 0.08f, Fade), X0, Y - 6.f, X1 - X0, 3.f);
-	Y += 8.f;
+	Y += 8.f * Sc;
 	Line(TEXT("TOTAL"), FString::Printf(TEXT("%lld"), R.Total), true);
 	Line(TEXT("Best style rank"), R.Rank, false);
 

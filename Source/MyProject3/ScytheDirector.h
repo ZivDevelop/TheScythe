@@ -130,6 +130,9 @@ private:
 	void PlacePlayer(const FVector& Loc, float Yaw);
 	void SetBanner(const FString& Title, const FString& Sub);
 
+	// Scripted smoke test, only active with the -ScytheAutoTest command-line switch (see RunAutoTest).
+	void RunAutoTest();
+
 	void SpawnEnemy(uint8 Type);
 	void SpawnEnemyAt(uint8 Type, const FVector& Loc);
 	bool EdgePressed(const FKey& Key);
