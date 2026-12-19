@@ -271,12 +271,19 @@ void AScythePlayer::UpdateLockOn(float Dt)
 {
 	AScytheFoe* T = LockTarget.Get();
 	APlayerController* PC = PCache.Get();
-	if (!T || !PC) return;
+	if (!T || !PC)
+	{
+		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, 430.f, Dt, 2.5f);
+		return;
+	}
 	if (T->IsDead() || FVector::Dist2D(T->GetActorLocation(), GetActorLocation()) > 3200.f)
 	{
 		LockTarget = nullptr;
 		return;
 	}
+	// frame big devils: pull the camera back (and a bit up) while locked onto a boss
+	const float WantArm = T->IsBoss() ? 600.f : 430.f;
+	Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, WantArm, Dt, 2.5f);
 	const FVector Aim = T->GetActorLocation() + FVector(0.f, 0.f, 60.f) - (GetActorLocation() + FVector(0.f, 0.f, 60.f));
 	FRotator Want = Aim.Rotation();
 	Want.Pitch = FMath::Clamp(Want.Pitch - 6.f, -35.f, 15.f);

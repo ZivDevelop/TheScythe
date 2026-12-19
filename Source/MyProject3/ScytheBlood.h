@@ -15,6 +15,7 @@ class MYPROJECT3_API AScytheBloodDrop : public AActor
 
 public:
 	AScytheBloodDrop();
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// Spray Count droplets from Loc, mostly along Dir.
 	static void Burst(UWorld* World, const FVector& Loc, const FVector& Dir, int32 Count, float Power = 1.f, float Size = 1.f);
@@ -34,4 +35,5 @@ private:
 
 	float DropSize = 1.f;
 	bool bLanded = false;
+	bool bCounted = false;
 };

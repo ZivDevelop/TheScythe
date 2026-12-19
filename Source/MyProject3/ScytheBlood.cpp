@@ -83,6 +83,14 @@ void AScytheBloodDrop::Launch(const FVector& Velocity, float Size)
 	Mesh->SetPhysicsLinearVelocity(Velocity);
 }
 
+namespace { int32 GLiveDrops = 0; constexpr int32 MaxLiveDrops = 260; }
+
+void AScytheBloodDrop::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (bCounted) { GLiveDrops = FMath::Max(0, GLiveDrops - 1); bCounted = false; }
+	Super::EndPlay(Reason);
+}
+
 void AScytheBloodDrop::OnDropHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	if (bLanded) return;
@@ -95,6 +103,8 @@ void AScytheBloodDrop::Burst(UWorld* World, const FVector& Loc, const FVector& D
 {
 	if (!ScytheSession::Settings.bGore) Count = FMath::Max(1, Count / 4);
 	if (!World) return;
+	// performance budget: never keep more than MaxLiveDrops physics droplets alive
+	Count = FMath::Min(Count, FMath::Max(0, MaxLiveDrops - GLiveDrops));
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
@@ -107,6 +117,8 @@ void AScytheBloodDrop::Burst(UWorld* World, const FVector& Loc, const FVector& D
 		AScytheBloodDrop* Drop = World->SpawnActor<AScytheBloodDrop>(AScytheBloodDrop::StaticClass(), Loc + FMath::VRand() * 8.f, FRotator::ZeroRotator, SP);
 		if (Drop)
 		{
+			Drop->bCounted = true;
+			++GLiveDrops;
 			Drop->Launch(V, FMath::FRandRange(0.7f, 1.5f) * Size);
 		}
 	}
