@@ -2,6 +2,7 @@
 #include "ScytheFoe.h"
 #include "ScytheAssets.h"
 #include "ScytheBlood.h"
+#include "ScytheDirector.h"
 #include "ScytheHUD.h"
 #include "ScytheSession.h"
 #include "ScytheAudio.h"
@@ -66,7 +67,7 @@ AScythePlayer::AScythePlayer()
 	Boom->bUsePawnControlRotation = true;
 	Boom->bEnableCameraLag = true;
 	Boom->CameraLagSpeed = 18.f;
-	Boom->bDoCollisionTest = true;
+	Boom->bDoCollisionTest = false; // props and the boss gate must never shove the camera into the hero; walls are handled in ApplyCameraArm
 
 	Cam = CreateDefaultSubobject<UCameraComponent>(TEXT("Cam"));
 	Cam->SetupAttachment(Boom, USpringArmComponent::SocketName);
@@ -234,6 +235,82 @@ void AScythePlayer::UpdateLook(float Dt)
 	PC->SetControlRotation(R);
 }
 
+// Simple but honest bot: walks to the nearest devil, swings when in reach, dodges (sometimes parries) when
+// something nearby is about to hit. It uses the real action paths, so it exercises combat, hit-stop, poise etc.
+void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge, bool& bParry)
+{
+	Move = FVector::ZeroVector;
+	bAtk = bDodge = bParry = false;
+	BotAtkTimer -= Dt;
+	BotDodgeTimer -= Dt;
+	BotParryTimer -= Dt;
+	APlayerController* PC = PCache.Get();
+	if (!PC) return;
+
+	const FVector Loc = GetActorLocation();
+	if (bBotHasGoal)
+	{
+		FVector To = BotGoal - Loc;
+		To.Z = 0.f;
+		if (To.Size() > 120.f) Move = To.GetSafeNormal();
+		PC->SetControlRotation(FRotator(-8.f, To.Rotation().Yaw, 0.f));
+		return;
+	}
+
+	AScytheFoe* Nearest = nullptr;
+	float NearestD = 1e9f;
+	AScytheFoe* Threat = nullptr;
+	for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It)
+	{
+		AScytheFoe* E = *It;
+		if (!E || E->IsDead()) continue;
+		const float D = FVector::Dist2D(E->GetActorLocation(), Loc);
+		if (D < NearestD) { NearestD = D; Nearest = E; }
+		if (E->IsTelegraphing() && E->GetWindupProgress() > 0.6f && D < (E->IsBoss() ? 700.f : 340.f)) Threat = E;
+	}
+	if (!Nearest) return;
+
+	FVector Dir = Nearest->GetActorLocation() - Loc;
+	Dir.Z = 0.f;
+	Dir = Dir.GetSafeNormal();
+	PC->SetControlRotation(FRotator(-8.f, Dir.Rotation().Yaw, 0.f));
+
+	if (Threat)
+	{
+		FVector ToThreat = Threat->GetActorLocation() - Loc;
+		ToThreat.Z = 0.f;
+		ToThreat = ToThreat.GetSafeNormal();
+		const FVector Side = FVector::CrossProduct(ToThreat, FVector::UpVector);
+		if (!Threat->IsBoss() && Threat->GetWindupProgress() > 0.8f && ParryCooldown <= 0.f && BotParryTimer <= 0.f && FMath::FRand() < 0.35f)
+		{
+			bParry = true;
+			BotParryTimer = 1.2f;
+			++BotParries;
+			return;
+		}
+		if (DodgeCooldown <= 0.f && BotDodgeTimer <= 0.f)
+		{
+			bDodge = true;
+			BotDodgeTimer = 0.45f;
+			Move = (Side - ToThreat * 0.3f).GetSafeNormal();
+			++BotDodges;
+			return;
+		}
+	}
+
+	const float Reach = Nearest->IsBoss() ? 330.f : 210.f;
+	if (NearestD > Reach)
+	{
+		Move = Dir;
+	}
+	else if (BotAtkTimer <= 0.f)
+	{
+		bAtk = true;
+		BotAtkTimer = 0.28f;
+		++BotSwings;
+	}
+}
+
 void AScythePlayer::ToggleLock()
 {
 	if (LockTarget.IsValid())
@@ -273,7 +350,7 @@ void AScythePlayer::UpdateLockOn(float Dt)
 	APlayerController* PC = PCache.Get();
 	if (!T || !PC)
 	{
-		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, 430.f, Dt, 2.5f);
+		ArmDesired = FMath::FInterpTo(ArmDesired, 430.f, Dt, 2.5f);
 		return;
 	}
 	if (T->IsDead() || FVector::Dist2D(T->GetActorLocation(), GetActorLocation()) > 3200.f)
@@ -283,7 +360,7 @@ void AScythePlayer::UpdateLockOn(float Dt)
 	}
 	// frame big devils: pull the camera back (and a bit up) while locked onto a boss
 	const float WantArm = T->IsBoss() ? 600.f : 430.f;
-	Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, WantArm, Dt, 2.5f);
+	ArmDesired = FMath::FInterpTo(ArmDesired, WantArm, Dt, 2.5f);
 	const FVector Aim = T->GetActorLocation() + FVector(0.f, 0.f, 60.f) - (GetActorLocation() + FVector(0.f, 0.f, 60.f));
 	FRotator Want = Aim.Rotation();
 	Want.Pitch = FMath::Clamp(Want.Pitch - 6.f, -35.f, 15.f);
@@ -348,6 +425,7 @@ void AScythePlayer::Tick(float Dt)
 		ToggleLock();
 	}
 	UpdateLockOn(Dt);
+	ApplyCameraArm(Dt);
 	ParryCooldown = FMath::Max(0.f, ParryCooldown - Dt);
 	ParryFlash = FMath::Max(0.f, ParryFlash - Dt * 2.5f);
 	RiposteFlash = FMath::Max(0.f, RiposteFlash - Dt * 1.8f);
@@ -373,7 +451,9 @@ void AScythePlayer::Tick(float Dt)
 	}
 	bShiftPrev = bShift;
 
-	const FVector MoveDir = GetMoveInputWorld();
+	FVector MoveDir = GetMoveInputWorld();
+	bool bBotAtk = false, bBotDodge = false, bBotParry = false;
+	if (bBot) UpdateBot(Dt, MoveDir, bBotAtk, bBotDodge, bBotParry);
 	float WantedSpeed = 520.f;
 	if (Held(EKeys::LeftControl, EKeys::Invalid)) WantedSpeed = 250.f;
 	else if (bShift && bFastRun) WantedSpeed = 880.f;
@@ -386,11 +466,11 @@ void AScythePlayer::Tick(float Dt)
 	if (Act != EScytheAct::Dodge) DodgeIFrames = FMath::Max(0.f, DodgeIFrames - Dt);
 
 	// Actions
-	const bool bAtkPressed = Pressed(EKeys::LeftMouseButton, EKeys::Gamepad_FaceButton_Left);
-	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom);
+	const bool bAtkPressed = Pressed(EKeys::LeftMouseButton, EKeys::Gamepad_FaceButton_Left) || bBotAtk;
+	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) || bBotDodge;
 	const bool bHybridPressed = Pressed(EKeys::E, EKeys::Gamepad_FaceButton_Top);
 	const bool bHealPressed = Pressed(EKeys::Q, EKeys::Gamepad_FaceButton_Right);
-	const bool bParryPressed = Pressed(EKeys::F, EKeys::Gamepad_RightShoulder);
+	const bool bParryPressed = Pressed(EKeys::F, EKeys::Gamepad_RightShoulder) || bBotParry;
 	const bool bChargeHeld = Held(EKeys::RightMouseButton, EKeys::Gamepad_LeftTriggerAxis) ||
 		PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.5f;
 
@@ -1010,4 +1090,30 @@ void AScythePlayer::Die()
 	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
 	GetMesh()->SetSimulatePhysics(true);
 	AScytheBloodDrop::Burst(GetWorld(), GetActorLocation(), FVector::UpVector, 40, 1.5f, 1.4f);
+}
+
+// The camera only has to stay inside the arena walls: shorten the arm so the camera never ends up behind one.
+void AScythePlayer::ApplyCameraArm(float Dt)
+{
+	float Arm = ArmDesired;
+	FVector Centre;
+	float Half = 0.f;
+	APlayerController* PC = PCache.Get();
+	UScytheDirector* D = GetWorld() ? GetWorld()->GetSubsystem<UScytheDirector>() : nullptr;
+	if (PC && D && D->GetArenaBounds(Centre, Half))
+	{
+		const FVector Back = -PC->GetControlRotation().Vector();
+		const FVector Start = GetActorLocation() + FVector(0.f, 0.f, 70.f);
+		const float Limit = Half - 60.f;
+		for (int32 Axis = 0; Axis < 2; ++Axis)
+		{
+			const float Dir = Axis == 0 ? Back.X : Back.Y;
+			if (FMath::Abs(Dir) < 0.01f) continue;
+			const float Rel = (Axis == 0 ? Start.X - Centre.X : Start.Y - Centre.Y);
+			const float Reach = ((Dir > 0.f ? Limit : -Limit) - Rel) / Dir;
+			Arm = FMath::Min(Arm, FMath::Max(Reach, 140.f));
+		}
+	}
+	// pull in quickly (never let the camera poke through), ease back out
+	Boom->TargetArmLength = Arm < Boom->TargetArmLength ? Arm : FMath::FInterpTo(Boom->TargetArmLength, Arm, Dt, 5.f);
 }

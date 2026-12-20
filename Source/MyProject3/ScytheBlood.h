@@ -20,9 +20,10 @@ public:
 	// Spray Count droplets from Loc, mostly along Dir.
 	static void Burst(UWorld* World, const FVector& Loc, const FVector& Dir, int32 Count, float Power = 1.f, float Size = 1.f);
 	// Place a splat on the floor below Loc.
-	static void Splat(UWorld* World, const FVector& Loc, float Size);
+	static void Splat(UWorld* World, const FVector& Loc, float Size, const FVector& Velocity = FVector::ZeroVector);
 
 	static UMaterialInterface* GetBloodMaterial();
+	static UMaterialInterface* GetSplatMaterial();
 
 	void Launch(const FVector& Velocity, float Size);
 

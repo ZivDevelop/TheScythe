@@ -51,6 +51,7 @@ private:
 	void LoadAssets();
 	void PlayAnim(UAnimSequence* Anim, float Rate, bool bLoop, bool bForce = false);
 	void Die();
+	void Dismember(float Dmg, bool bHeavy);
 	void StartWindup();
 	void StartStrike();
 	void ResolveStrike();
@@ -95,4 +96,7 @@ private:
 	bool bSlam = false;
 	FVector LockedDir = FVector::ForwardVector;
 	float BodyScale = 1.f;
+	FVector LastHitDir = FVector::ForwardVector;
+	float LastHitDmg = 0.f;
+	bool bLastHeavy = false;
 };

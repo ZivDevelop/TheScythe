@@ -29,9 +29,11 @@ private:
 	TArray<FDmgNum> Nums;
 
 	void Txt(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter, UFont* F = nullptr);
+	UFont* SizedFont(float Scale, bool bLarge);
+	FVector2D TextSize(const FString& S, float Scale, bool bLarge);
+	UPROPERTY(Transient) TMap<int32, TObjectPtr<UFont>> FontCache;
 	void Bar(float X, float Y, float W, float H, float Ratio, const FLinearColor& Fill, const FLinearColor& Back);
 	void Skull(float Cx, float Cy, float Size, bool bX, const FLinearColor& C);
-	void DrawRain(float T);
 	void DrawEdgeBlood(float Strength);
 	void DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T);
 	void DrawEnemies(AScythePlayer* P);

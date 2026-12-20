@@ -68,6 +68,8 @@ AStaticMeshActor* AScytheArena::Box(const FVector& Center, const FVector& HalfEx
 	if (Mat) C->SetMaterial(0, Mat);
 
 	C->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	// props never shove the camera into the hero; the outer walls opt back in (see Create)
+	C->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	C->SetCastShadow(bCollide);
 	if (bStartHidden) A->SetActorHiddenInGame(true);
 
@@ -91,6 +93,7 @@ AStaticMeshActor* AScytheArena::Pillar(const FVector& BaseCenter, float Diameter
 	C->SetWorldScale3D(FVector(Diameter / 100.f, Diameter / 100.f, Height / 100.f));
 	if (UMaterialInstanceDynamic* M = ColorMat(Color)) C->SetMaterial(0, M);
 	C->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	C->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	Parts.Add(A);
 	return A;
 }
@@ -127,13 +130,17 @@ AScytheArena* AScytheArena::Build(UWorld* World, int32 StageIndex)
 	A->Half = (Def.Layout == 3) ? 2000.f : 1800.f;
 
 	// Floor + outer walls (walls are invisible on the Abyss stage so it feels open)
-	A->Box(FVector(0, 0, -50), FVector(A->Half + 400.f, A->Half + 400.f, 50), Def.FloorColor, true);
+	auto Solid = [](AStaticMeshActor* S)
+	{
+		if (S) S->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+	};
+	Solid(A->Box(FVector(0, 0, -50), FVector(A->Half + 400.f, A->Half + 400.f, 50), Def.FloorColor, true));
 	const bool bOpen = (Def.Layout == 4);
 	const FVector WallExt(A->Half + 100.f, 60.f, 450.f);
-	A->Box(FVector(0, A->Half + 60.f, 400), WallExt, Def.WallColor, true, false, bOpen);
-	A->Box(FVector(0, -A->Half - 60.f, 400), WallExt, Def.WallColor, true, false, bOpen);
-	A->Box(FVector(A->Half + 60.f, 0, 400), FVector(60.f, A->Half + 100.f, 450.f), Def.WallColor, true, false, bOpen);
-	A->Box(FVector(-A->Half - 60.f, 0, 400), FVector(60.f, A->Half + 100.f, 450.f), Def.WallColor, true, false, bOpen);
+	Solid(A->Box(FVector(0, A->Half + 60.f, 400), WallExt, Def.WallColor, true, false, bOpen));
+	Solid(A->Box(FVector(0, -A->Half - 60.f, 400), WallExt, Def.WallColor, true, false, bOpen));
+	Solid(A->Box(FVector(A->Half + 60.f, 0, 400), FVector(60.f, A->Half + 100.f, 450.f), Def.WallColor, true, false, bOpen));
+	Solid(A->Box(FVector(-A->Half - 60.f, 0, 400), FVector(60.f, A->Half + 100.f, 450.f), Def.WallColor, true, false, bOpen));
 
 	A->Layout(Def.Layout, Def);
 

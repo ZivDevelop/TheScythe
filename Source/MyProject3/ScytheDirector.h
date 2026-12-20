@@ -103,6 +103,8 @@ public:
 	AScythePlayer* GetPlayer() const { return Player.Get(); }
 	AScytheBoss* GetBoss() const;
 	FVector GetGateLocation() const;
+	// Playable square (centre + half size); false when no arena is built.
+	bool GetArenaBounds(FVector& OutCentre, float& OutHalf) const;
 	int32 GetWavesInStage() const;
 	bool IsRunFlow() const;
 
@@ -132,6 +134,7 @@ private:
 
 	// Scripted smoke test, only active with the -ScytheAutoTest command-line switch (see RunAutoTest).
 	void RunAutoTest();
+	void RunAutoPlay();
 
 	void SpawnEnemy(uint8 Type);
 	void SpawnEnemyAt(uint8 Type, const FVector& Loc);

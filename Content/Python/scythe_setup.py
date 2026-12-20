@@ -1,7 +1,8 @@
 """Creates the generated materials used by the Blood Devil Arena code.
 
   /Game/Materials/M_Blood        - dark glossy blood (drops + floor splats)
-  /Game/Materials/PP_InkOutline  - cel-shade posterize + ink outline post-process
+  /Game/Materials/M_BloodDecal   - ragged blood splat decal
+  /Game/Materials/PP_InkOutline  - thin ink outline post-process (depth + normal edges)
 
 The C++ side loads these by path and falls back gracefully if they are missing.
 Re-running is harmless: existing assets are skipped.
@@ -118,98 +119,6 @@ def _after_tonemap_location():
     return getattr(unreal.BlendableLocation, names[0])
 
 
-def make_screentone():
-    """Comic halftone dots in the shadows + a hard vignette, as a post-process material."""
-    mat = _new_material("PP_Screentone")
-    if not mat:
-        return
-    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
-    loc = _after_tonemap_location()
-    if loc is None:
-        return
-    mat.set_editor_property("blendable_location", loc)
-
-    uv = _node(mat, unreal.MaterialExpressionTextureCoordinate, -1600, 0)
-
-    scene = _node(mat, unreal.MaterialExpressionSceneTexture, -1600, -400)
-    scene.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
-    rgb = _node(mat, unreal.MaterialExpressionComponentMask, -1360, -400)
-    for ch in ("r", "g", "b"):
-        rgb.set_editor_property(ch, True)
-    rgb.set_editor_property("a", False)
-    _link(scene, "Color", rgb, "")
-
-    # luminance
-    lum_w = _node(mat, unreal.MaterialExpressionConstant3Vector, -1360, -150)
-    lum_w.set_editor_property("constant", unreal.LinearColor(0.30, 0.59, 0.11, 1.0))
-    lum = _node(mat, unreal.MaterialExpressionDotProduct, -1120, -300)
-    _link(rgb, "", lum, "A")
-    _link(lum_w, "", lum, "B")
-
-    # halftone grid: 16:9 aspect, ~6 px cells at 1280x720
-    cells = _node(mat, unreal.MaterialExpressionMultiply, -1360, 200)
-    _link(uv, "", cells, "A")
-    grid = _const2(mat, 213.0, 120.0, -1600, 260)
-    _link(grid, "", cells, "B")
-    frac = _node(mat, unreal.MaterialExpressionFrac, -1120, 200)
-    _link(cells, "", frac, "")
-    dist = _node(mat, unreal.MaterialExpressionDistance, -880, 200)
-    _link(frac, "", dist, "A")
-    _link(_const2(mat, 0.5, 0.5, -1120, 320), "", dist, "B")
-
-    # darkness drives dot radius: dark areas -> big dots
-    inv = _node(mat, unreal.MaterialExpressionOneMinus, -880, -300)
-    _link(lum, "", inv, "")
-    shade = _node(mat, unreal.MaterialExpressionSubtract, -640, -300)
-    _link(inv, "", shade, "A")
-    _link(_const(mat, 0.80, -880, -180), "", shade, "B")      # only the darkest ~20% gets dots
-    radius = _node(mat, unreal.MaterialExpressionMultiply, -400, -300)
-    _link(shade, "", radius, "A")
-    _link(_const(mat, 1.4, -640, -180), "", radius, "B")
-    rd = _node(mat, unreal.MaterialExpressionSubtract, -160, 0)
-    _link(radius, "", rd, "A")
-    _link(dist, "", rd, "B")
-    sharp = _node(mat, unreal.MaterialExpressionMultiply, 80, 0)
-    _link(rd, "", sharp, "A")
-    _link(_const(mat, 30.0, -160, 120), "", sharp, "B")
-    dots = _node(mat, unreal.MaterialExpressionSaturate, 320, 0)
-    _link(sharp, "", dots, "")
-
-    strength = _node(mat, unreal.MaterialExpressionScalarParameter, 80, 200)
-    strength.set_editor_property("parameter_name", "Strength")
-    strength.set_editor_property("default_value", 0.38)
-    amount = _node(mat, unreal.MaterialExpressionMultiply, 560, 100)
-    _link(dots, "", amount, "A")
-    _link(strength, "", amount, "B")
-
-    ink_col = _node(mat, unreal.MaterialExpressionConstant3Vector, 320, -300)
-    ink_col.set_editor_property("constant", unreal.LinearColor(0.02, 0.0, 0.005, 1.0))
-    toned = _node(mat, unreal.MaterialExpressionLinearInterpolate, 800, -150)
-    _link(rgb, "", toned, "A")
-    _link(ink_col, "", toned, "B")
-    _link(amount, "", toned, "Alpha")
-
-    # hard vignette: darken beyond 0.55 of the centre distance
-    vdist = _node(mat, unreal.MaterialExpressionDistance, -880, 600)
-    _link(uv, "", vdist, "A")
-    _link(_const2(mat, 0.5, 0.5, -1120, 700), "", vdist, "B")
-    vth = _node(mat, unreal.MaterialExpressionSubtract, -640, 600)
-    _link(vdist, "", vth, "A")
-    _link(_const(mat, 0.36, -880, 720), "", vth, "B")
-    vg = _node(mat, unreal.MaterialExpressionMultiply, -400, 600)
-    _link(vth, "", vg, "A")
-    _link(_const(mat, 1.1, -640, 720), "", vg, "B")
-    vs = _node(mat, unreal.MaterialExpressionSaturate, -160, 600)
-    _link(vg, "", vs, "")
-    keep = _node(mat, unreal.MaterialExpressionOneMinus, 80, 600)
-    _link(vs, "", keep, "")
-    final = _node(mat, unreal.MaterialExpressionMultiply, 1040, -100)
-    _link(toned, "", final, "A")
-    _link(keep, "", final, "B")
-    lib.connect_material_property(final, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    _finish(mat, "PP_Screentone")
-
-
 def make_ink_outline():
     mat = _new_material("PP_InkOutline")
     if not mat:
@@ -277,7 +186,7 @@ def make_ink_outline():
     _link(ones, "", ndot, "B")
     nthr = _node(mat, unreal.MaterialExpressionSubtract, 100, 2000)
     _link(ndot, "", nthr, "A")
-    _link(_const(mat, 0.55, -80, 2150), "", nthr, "B")
+    _link(_const(mat, 1.3, -80, 2150), "", nthr, "B")
     ngain = _node(mat, unreal.MaterialExpressionMultiply, 260, 2000)
     _link(nthr, "", ngain, "A")
     _link(_const(mat, 4.0, 100, 2150), "", ngain, "B")
@@ -320,7 +229,7 @@ def make_ink_outline():
     cel = _node(mat, unreal.MaterialExpressionLinearInterpolate, -450, -500)
     _link(rgb, "", cel, "A")
     _link(d5, "", cel, "B")
-    _link(_const(mat, 0.3, -700, -380), "", cel, "Alpha")
+    _link(_const(mat, 0.0, -700, -380), "", cel, "Alpha")  # no posterize: clean colours, ink lines only
 
     # ink colour: near-black red
     ink_col = _node(mat, unreal.MaterialExpressionConstant3Vector, -200, -300)
@@ -334,10 +243,72 @@ def make_ink_outline():
     _finish(mat, "PP_InkOutline")
 
 
+def make_blood_decal():
+    """Deferred decal: a ragged blood blob (radial falloff + noise edge), deep red, slightly wet."""
+    mat = _new_material("M_BloodDecal")
+    if not mat:
+        return
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    for prop, val in (("decal_blend_mode", "DBM_TRANSLUCENT"),):
+        try:
+            mat.set_editor_property(prop, getattr(unreal.DecalBlendMode, val))
+        except Exception as exc:
+            _log("decal blend mode not set (%s)" % exc)
+
+    uv = _node(mat, unreal.MaterialExpressionTextureCoordinate, -1200, 0)
+    dist = _node(mat, unreal.MaterialExpressionDistance, -980, 0)
+    _link(uv, "", dist, "A")
+    _link(_const2(mat, 0.5, 0.5, -1200, 120), "", dist, "B")
+
+    noise = _node(mat, unreal.MaterialExpressionNoise, -980, 220)
+    noise.set_editor_property("scale", 7.0)
+    noise.set_editor_property("quality", 1)
+    noise.set_editor_property("levels", 3)
+    noise.set_editor_property("output_min", -1.0)
+    noise.set_editor_property("output_max", 1.0)
+    _link(uv, "", noise, "Position")
+
+    # blob = (0.34 - dist) * 2.2 + noise * 0.25
+    rad = _node(mat, unreal.MaterialExpressionOneMinus, -760, 0)  # 1 - dist, remapped below
+    _link(dist, "", rad, "")
+    base = _node(mat, unreal.MaterialExpressionSubtract, -560, 0)
+    _link(rad, "", base, "A")
+    _link(_const(mat, 0.66, -760, 120), "", base, "B")        # (1 - dist) - 0.66 == 0.34 - dist
+    scaled = _node(mat, unreal.MaterialExpressionMultiply, -380, 0)
+    _link(base, "", scaled, "A")
+    _link(_const(mat, 2.2, -560, 120), "", scaled, "B")
+    nz = _node(mat, unreal.MaterialExpressionMultiply, -760, 240)
+    _link(noise, "", nz, "A")
+    _link(_const(mat, 0.25, -980, 340), "", nz, "B")
+    summ = _node(mat, unreal.MaterialExpressionAdd, -200, 80)
+    _link(scaled, "", summ, "A")
+    _link(nz, "", summ, "B")
+    crisp = _node(mat, unreal.MaterialExpressionMultiply, -20, 80)
+    _link(summ, "", crisp, "A")
+    _link(_const(mat, 10.0, -200, 200), "", crisp, "B")
+    sat = _node(mat, unreal.MaterialExpressionSaturate, 160, 80)
+    _link(crisp, "", sat, "")
+    lib.connect_material_property(sat, "", unreal.MaterialProperty.MP_OPACITY)
+
+    # colour: deep red, a touch brighter in the middle so puddles have body
+    centre = _node(mat, unreal.MaterialExpressionLinearInterpolate, -200, -240)
+    c1 = _node(mat, unreal.MaterialExpressionConstant3Vector, -420, -300)
+    c1.set_editor_property("constant", unreal.LinearColor(0.20, 0.0, 0.012, 1.0))
+    c2 = _node(mat, unreal.MaterialExpressionConstant3Vector, -420, -180)
+    c2.set_editor_property("constant", unreal.LinearColor(0.46, 0.01, 0.03, 1.0))
+    _link(c1, "", centre, "A")
+    _link(c2, "", centre, "B")
+    _link(rad, "", centre, "Alpha")
+    lib.connect_material_property(centre, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    lib.connect_material_property(_const(mat, 0.12, -420, -60), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _finish(mat, "M_BloodDecal")
+
+
 def run():
     if not unreal.EditorAssetLibrary.does_directory_exist(MAT_DIR):
         unreal.EditorAssetLibrary.make_directory(MAT_DIR)
-    for fn in (make_blood, make_ink_outline, make_screentone):
+    for fn in (make_blood, make_blood_decal, make_ink_outline):
         try:
             fn()
         except Exception as exc:

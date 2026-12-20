@@ -4,6 +4,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Components/DecalComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
@@ -12,7 +14,9 @@
 namespace
 {
 	TArray<TWeakObjectPtr<AActor>> GSplats;
-	const int32 MaxSplats = 140;
+	TArray<TWeakObjectPtr<UDecalComponent>> GDecals;
+	TWeakObjectPtr<UMaterialInterface> GSplatMat;
+	const int32 MaxSplats = 160;
 
 	// Weak on purpose: the material asset is not rooted, so a level reload can garbage-collect it. A raw
 	// static pointer would then dangle (crash in the first MID created from it after a reload).
@@ -98,7 +102,7 @@ void AScytheBloodDrop::OnDropHit(UPrimitiveComponent* HitComp, AActor* Other, UP
 {
 	if (bLanded) return;
 	bLanded = true;
-	Splat(GetWorld(), Hit.ImpactPoint + FVector(0.f, 0.f, 30.f), DropSize);
+	Splat(GetWorld(), Hit.ImpactPoint + FVector(0.f, 0.f, 30.f), DropSize, Mesh->GetComponentVelocity());
 	Destroy();
 }
 
@@ -127,22 +131,57 @@ void AScytheBloodDrop::Burst(UWorld* World, const FVector& Loc, const FVector& D
 	}
 }
 
-void AScytheBloodDrop::Splat(UWorld* World, const FVector& Loc, float Size)
+void AScytheBloodDrop::Splat(UWorld* World, const FVector& Loc, float Size, const FVector& Velocity)
 {
 	if (!World) return;
 
 	FHitResult Hit;
 	FVector Floor = Loc;
+	FVector Normal = FVector::UpVector;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScytheSplat), false);
 	if (World->LineTraceSingleByChannel(Hit, Loc + FVector(0, 0, 60), Loc - FVector(0, 0, 400), ECC_WorldStatic, Params))
 	{
 		Floor = Hit.ImpactPoint + FVector(0.f, 0.f, 1.5f);
+		Normal = Hit.ImpactNormal;
 	}
 	else
 	{
 		return;
 	}
 
+	// Preferred: a projected decal with a ragged, noise-edged mask (no mesh edge, so no ink outline around it).
+	if (UMaterialInterface* DecalMat = GetSplatMaterial())
+	{
+		const FVector Tangent = FVector::VectorPlaneProject(Velocity, Normal);
+		const float Speed = Tangent.Size();
+		FQuat Rot;
+		float Stretch = 1.f;
+		if (Speed > 120.f)
+		{
+			// fast drops smear along their travel direction
+			Rot = FRotationMatrix::MakeFromXY(-Normal, Tangent / Speed).ToQuat();
+			Stretch = FMath::Clamp(1.f + Speed / 500.f, 1.f, 2.4f);
+		}
+		else
+		{
+			Rot = FRotationMatrix::MakeFromX(-Normal).ToQuat() * FQuat(FVector::XAxisVector, FMath::FRandRange(0.f, TWO_PI));
+		}
+		const float Half = FMath::FRandRange(11.f, 26.f) * Size;
+		if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(World, DecalMat, FVector(30.f, Half * Stretch, Half * FMath::FRandRange(0.7f, 1.0f)), Floor, Rot.Rotator(), 40.f))
+		{
+			D->SetFadeScreenSize(0.f);
+			D->SetFadeOut(30.f, 9.f, true);
+			GDecals.Add(D);
+			while (GDecals.Num() > MaxSplats)
+			{
+				if (UDecalComponent* Old = GDecals[0].Get()) Old->DestroyComponent();
+				GDecals.RemoveAt(0);
+			}
+		}
+		return;
+	}
+
+	// Fallback (material not generated yet): a flat disc.
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (!Cyl) return;
 
@@ -160,7 +199,7 @@ void AScytheBloodDrop::Splat(UWorld* World, const FVector& Loc, float Size)
 	}
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	C->SetCastShadow(false);
-	const float R = FMath::FRandRange(0.25f, 0.6f) * Size;
+	const float R = FMath::FRandRange(0.12f, 0.3f) * Size;
 	C->SetWorldScale3D(FVector(R * FMath::FRandRange(0.8f, 1.4f), R, 0.012f));
 	S->SetLifeSpan(30.f);
 
@@ -170,4 +209,12 @@ void AScytheBloodDrop::Splat(UWorld* World, const FVector& Loc, float Size)
 		if (AActor* Old = GSplats[0].Get()) Old->Destroy();
 		GSplats.RemoveAt(0);
 	}
+}
+
+UMaterialInterface* AScytheBloodDrop::GetSplatMaterial()
+{
+	if (UMaterialInterface* Cached = GSplatMat.Get()) return Cached;
+	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_BloodDecal.M_BloodDecal"));
+	GSplatMat = M;
+	return M;
 }

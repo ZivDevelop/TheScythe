@@ -8,7 +8,7 @@ public class MyProject3 : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore"
+			"Core", "CoreUObject", "Engine", "InputCore", "SlateCore"
 		});
 	}
 }

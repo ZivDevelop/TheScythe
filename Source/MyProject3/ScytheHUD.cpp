@@ -8,6 +8,8 @@
 #include "ScytheStages.h"
 
 #include "Engine/Canvas.h"
+#include "Styling/CoreStyle.h"
+#include "Fonts/CompositeFont.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
@@ -34,23 +36,48 @@ void AScytheHUD::AddDamageNumber(const FVector& WorldPos, int32 Value, bool bCri
 	Nums.Add(N);
 }
 
+// Text uses a UFont rasterised at the exact pixel size (cached per size) and drawn at scale 1. The old path drew a small
+// font stretched by `Scale`, which is what made every label look blurry.
+// A UFont whose glyphs are rasterised at exactly `Px` pixels (cached per size). Drawing it at scale 1 keeps text crisp.
+UFont* AScytheHUD::SizedFont(float Scale, bool bLarge)
+{
+	const float Res = Canvas ? FMath::Clamp(Canvas->SizeY / 1000.f, 0.75f, 1.8f) : 1.f;
+	const int32 Px = FMath::Max(9, FMath::RoundToInt((bLarge ? 24.f : 15.f) * FMath::Max(Scale, 0.3f) * Res));
+	const int32 Key = Px * 2 + (bLarge ? 1 : 0);
+	if (TObjectPtr<UFont>* Hit = FontCache.Find(Key)) return *Hit;
+	// The engine's own canvas fonts are pre-rendered bitmaps (hence the blur when scaled), so build a runtime
+	// font from the same Roboto composite Slate uses; glyphs are then rasterised at exactly Px.
+	const FCompositeFont* Composite = FCoreStyle::GetDefaultFontStyle(bLarge ? "Bold" : "Regular", Px).GetCompositeFont();
+	if (!Composite) return nullptr;
+	UFont* F = NewObject<UFont>(this);
+	F->FontCacheType = EFontCacheType::Runtime;
+	F->CompositeFont = *Composite;
+	F->LegacyFontSize = Px;
+	FontCache.Add(Key, F);
+	return F;
+}
+
+FVector2D AScytheHUD::TextSize(const FString& S, float Scale, bool bLarge)
+{
+	float W = 0.f, H = 0.f;
+	GetTextSize(S, W, H, SizedFont(Scale, bLarge), 1.f);
+	return FVector2D(W, H);
+}
+
 void AScytheHUD::Txt(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter, UFont* F)
 {
-	UFont* Font = F ? F : (GEngine ? GEngine->GetMediumFont() : nullptr);
-	if (bCenter)
-	{
-		float W = 0.f, H = 0.f;
-		GetTextSize(S, W, H, Font, Scale);
-		X -= W * 0.5f;
-	}
-	// drop shadow for readability
-	DrawText(S, FLinearColor(0.f, 0.f, 0.f, C.A * 0.9f), X + 2.f, Y + 2.f, Font, Scale);
-	DrawText(S, C, X, Y, Font, Scale);
+	if (!Canvas || S.IsEmpty()) return;
+	const bool bLarge = F && GEngine && F == GEngine->GetLargeFont();
+	UFont* Font = SizedFont(Scale, bLarge);
+	if (!Font) return;
+	if (bCenter) X -= TextSize(S, Scale, bLarge).X * 0.5f;
+	DrawText(S, FLinearColor(0.f, 0.f, 0.f, C.A * 0.8f), X + 1.f, Y + 1.f, Font, 1.f);
+	DrawText(S, C, X, Y, Font, 1.f);
 }
 
 void AScytheHUD::Bar(float X, float Y, float W, float H, float Ratio, const FLinearColor& Fill, const FLinearColor& Back)
 {
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X - 3.f, Y - 3.f, W + 6.f, H + 6.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X - 2.f, Y - 2.f, W + 4.f, H + 4.f);
 	DrawRect(Back, X, Y, W, H);
 	DrawRect(Fill, X, Y, W * FMath::Clamp(Ratio, 0.f, 1.f), H);
 }
@@ -79,25 +106,6 @@ void AScytheHUD::Skull(float Cx, float Cy, float S, bool bX, const FLinearColor&
 	}
 }
 
-void AScytheHUD::DrawRain(float T)
-{
-	if (!Canvas) return;
-	const float W = Canvas->SizeX;
-	const float H = Canvas->SizeY;
-	const int32 Drops = 140;
-	for (int32 i = 0; i < Drops; ++i)
-	{
-		const float Seed = i * 12.9898f;
-		const float X0 = FMath::Frac(FMath::Sin(Seed) * 43758.5453f) * (W + 200.f);
-		const float Spd = 1100.f + 600.f * FMath::Frac(FMath::Sin(Seed * 1.7f) * 9631.3f);
-		const float Y0 = FMath::Frac(FMath::Sin(Seed * 3.1f) * 2753.7f) * H;
-		const float Y = FMath::Fmod(Y0 + T * Spd, H + 80.f) - 40.f;
-		const float X = X0 - (Y * 0.18f) - 60.f;
-		const float Len = 16.f + 20.f * FMath::Frac(Seed);
-		DrawLine(X, Y, X - Len * 0.18f, Y + Len, FLinearColor(0.7f, 0.75f, 0.85f, 0.16f), 1.f);
-	}
-}
-
 void AScytheHUD::DrawEdgeBlood(float Strength)
 {
 	if (!Canvas || Strength <= 0.01f) return;
@@ -106,8 +114,8 @@ void AScytheHUD::DrawEdgeBlood(float Strength)
 	const int32 NumLayers = 10;
 	for (int32 i = 0; i < NumLayers; ++i)
 	{
-		const float A = Strength * (1.f - i / static_cast<float>(NumLayers)) * 0.22f;
-		const float Th = 6.f + i * 16.f;
+		const float A = Strength * (1.f - i / static_cast<float>(NumLayers)) * 0.12f;
+		const float Th = 4.f + i * 10.f;
 		const FLinearColor C(0.55f, 0.0f, 0.02f, A);
 		DrawRect(C, 0.f, 0.f, W, Th);
 		DrawRect(C, 0.f, H - Th, W, Th);
@@ -159,12 +167,6 @@ void AScytheHUD::DrawHUD()
 		bMousePrev = bDown;
 	}
 
-	DrawRain(T);
-
-	if (D && D->LightningFlash > 0.01f)
-	{
-		DrawRect(FLinearColor(0.85f, 0.88f, 1.f, D->LightningFlash * 0.28f), 0.f, 0.f, Canvas->SizeX, Canvas->SizeY);
-	}
 	if (!D) return;
 
 	const bool bMenuFlow = (D->Flow == EScytheFlow::MainMenu || D->Flow == EScytheFlow::DifficultyPick ||
@@ -336,7 +338,8 @@ void AScytheHUD::DrawMainTitle(float T)
 
 	Txt(TEXT("THE"), X, H * 0.10f, BrightBlood, 2.2f, false, Big);
 	Txt(TEXT("SCYTHE"), X, H * 0.15f, FLinearColor(0.96f, 0.93f, 0.86f, 1.f), 5.2f, false, Big);
-	Txt(TEXT("BLOOD  DEVIL  ARENA"), X + 6.f, H * 0.15f + 112.f, BrightBlood, 1.5f, false);
+	const float TitleH = TextSize(TEXT("SCYTHE"), 5.2f, true).Y;
+	Txt(TEXT("BLOOD  DEVIL  ARENA"), X + 6.f, H * 0.15f + TitleH + 6.f, BrightBlood, 1.5f, false);
 	Txt(TEXT("WASD / arrows + Enter, or the mouse"), X + 6.f, H - 40.f, FLinearColor(1.f, 1.f, 1.f, 0.45f), 0.85f, false);
 }
 
@@ -419,8 +422,7 @@ void AScytheHUD::DrawResults(UScytheDirector* D, float T)
 	{
 		const float S = (bBig ? 1.7f : 1.15f) * FMath::Max(Sc, 0.75f);
 		Txt(L, X0, Y, FLinearColor(0.75f, 0.7f, 0.65f, Fade), S, false);
-		float TW = 0.f, TH = 0.f;
-		GetTextSize(V, TW, TH, GEngine->GetMediumFont(), S);
+		const float TW = TextSize(V, S, false).X;
 		Txt(V, X1 - TW, Y, bBig ? FLinearColor(1.f, 0.85f, 0.45f, Fade) : FLinearColor(0.95f, 0.92f, 0.85f, Fade), S, false);
 		Y += (bBig ? 62.f : 40.f) * Sc;
 	};
@@ -463,7 +465,7 @@ void AScytheHUD::DrawBossBar(UScytheDirector* D)
 	BossGhost = FMath::FInterpTo(BossGhost, Ratio, Dt, 2.2f);
 	if (BossGhost < Ratio) BossGhost = Ratio;
 
-	Txt(B->GetFoeName(), X, Y - 34.f, Bone, 1.4f, false, GEngine->GetLargeFont());
+	Txt(B->GetFoeName(), X, Y - TextSize(B->GetFoeName(), 1.4f, true).Y - 10.f, Bone, 1.4f, false, GEngine->GetLargeFont());
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X - 3.f, Y - 3.f, BarW + 6.f, 22.f);
 	DrawRect(FLinearColor(0.12f, 0.f, 0.02f, 1.f), X, Y, BarW, 16.f);
 	DrawRect(FLinearColor(0.9f, 0.7f, 0.2f, 0.9f), X, Y, BarW * BossGhost, 16.f);   // recent damage trail
@@ -654,67 +656,71 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 {
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
-	const float Pad = 40.f;
+	const float Res = FMath::Clamp(H / 1000.f, 0.75f, 1.8f);
+	const float Pad = 36.f * Res;
 	UFont* Big = GEngine->GetLargeFont();
 
-	// HP
-	const float BarW = FMath::Min(520.f, W * 0.34f);
-	Bar(Pad, H - 110.f, BarW, 22.f, P->Health / P->MaxHealth, Blood, Ink);
-	Txt(FString::Printf(TEXT("HP  %d / %d"), FMath::CeilToInt(P->Health), FMath::RoundToInt(P->MaxHealth)), Pad + 8.f, H - 140.f, Bone, 1.0f, false);
+	// ---- bottom-left: health + blood, two plain bars ----
+	const float BarW = FMath::Min(440.f * Res, W * 0.3f);
+	const float HpY = H - 78.f * Res;
+	Bar(Pad, HpY, BarW, 16.f * Res, P->Health / P->MaxHealth, FLinearColor(0.85f, 0.12f, 0.16f, 1.f), Ink);
+	Txt(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->Health)), Pad, HpY - 22.f * Res, Bone, 0.95f, false);
 
-	// Blood
-	const FLinearColor BloodFill = P->bHybrid ? FLinearColor(1.f, 0.2f, 0.1f, 1.f) : FLinearColor(0.78f, 0.f, 0.22f, 1.f);
-	Bar(Pad, H - 70.f, BarW * 0.8f, 14.f, P->Blood / P->MaxBlood, BloodFill, Ink);
-	const float Bw = BarW * 0.8f;
-	for (float Cost : { AScythePlayer::ChargeCost, AScythePlayer::HealCost, AScythePlayer::HybridCost })
+	const FLinearColor BloodFill = P->bHybrid ? FLinearColor(1.f, 0.5f, 0.1f, 1.f) : FLinearColor(0.78f, 0.1f, 0.45f, 1.f);
+	const float BloodY = H - 46.f * Res;
+	Bar(Pad, BloodY, BarW * 0.75f, 9.f * Res, P->Blood / P->MaxBlood, BloodFill, Ink);
+	if (P->NeedBloodFlash > 0.f)
 	{
-		const float X = Pad + Bw * (Cost / P->MaxBlood);
-		DrawLine(X, H - 74.f, X, H - 52.f, Bone, 2.f);
+		DrawRect(FLinearColor(1.f, 0.2f, 0.2f, P->NeedBloodFlash * 0.5f), Pad, BloodY, BarW * 0.75f, 9.f * Res);
 	}
-	const FLinearColor BloodText = P->NeedBloodFlash > 0.f ? FLinearColor(1.f, 0.2f, 0.2f, 1.f) : Bone;
-	Txt(FString::Printf(TEXT("BLOOD  %d    [E] Hybrid 50   [Q] Heal 40   [RMB] Charge 20"), FMath::FloorToInt(P->Blood)), Pad + 8.f, H - 94.f, BloodText, 0.9f, false);
-
+	// key hints sit right of the blood bar and only light up when affordable
+	const float HintX = Pad + BarW * 0.75f + 14.f * Res;
+	auto Hint = [&](const TCHAR* Key, float Cost, float X)
+	{
+		const bool bOk = P->Blood >= Cost;
+		Txt(Key, X, BloodY - 6.f * Res, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.55f), 0.85f, false);
+	};
+	Hint(TEXT("E"), AScythePlayer::HybridCost, HintX);
+	Hint(TEXT("Q"), AScythePlayer::HealCost, HintX + 30.f * Res);
+	Hint(TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 60.f * Res);
 	if (P->bHybrid)
 	{
-		Bar(Pad, H - 40.f, Bw, 8.f, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.55f, 0.1f, 1.f), Ink);
-		Txt(TEXT("HYBRID FORM"), Pad + 8.f, H - 62.f, FLinearColor(1.f, 0.5f, 0.1f, 1.f), 0.9f, false);
+		Bar(Pad, BloodY + 20.f * Res, BarW * 0.75f, 5.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
 	}
 
-	// Style rank + combo (right side)
-	const float RX = W - 160.f;
-	const FString Rank = P->GetRankName();
+	// ---- right: rank letter + combo, nothing else ----
+	const float RX = W - 110.f * Res;
+	const float RY = H * 0.4f;
 	const float Shake = P->GetRankIndex() >= 4 ? FMath::Sin(T * 40.f) * 2.f : 0.f;
-	Txt(Rank, RX + Shake, H * 0.35f, BrightBlood, 5.f, true, Big);
-	Bar(RX - 70.f, H * 0.35f + 90.f, 140.f, 8.f, P->GetRankProgress(), BrightBlood, Ink);
+	Txt(P->GetRankName(), RX + Shake, RY, FLinearColor(1.f, 0.82f, 0.25f, 1.f), 3.4f, true, Big);
+	Bar(RX - 40.f * Res, RY + 62.f * Res, 80.f * Res, 5.f * Res, P->GetRankProgress(), FLinearColor(1.f, 0.82f, 0.25f, 1.f), Ink);
 	if (P->Combo > 1)
 	{
-		Txt(FString::Printf(TEXT("%d HITS"), P->Combo), RX, H * 0.35f + 108.f, Bone, 1.5f, true, Big);
+		Txt(FString::Printf(TEXT("%d HITS"), P->Combo), RX, RY + 78.f * Res, Bone, 1.0f, true, Big);
 	}
-	Txt(FString::Printf(TEXT("SCORE  %lld"), P->Score), RX, H * 0.35f + 150.f, Bone, 1.0f, true);
 
-	// Stage / wave (top centre)
+	// ---- top: stage on the left, run info on the right ----
 	const FScytheStageDef& Def = ScytheStages::Get(D->StageIndex);
-	Txt(FString::Printf(TEXT("STAGE %d  -  %s"), D->StageIndex + 1, Def.Name), W * 0.5f, 22.f, Bone, 1.5f, true, Big);
 	FString Sub;
-	if (D->Flow == EScytheFlow::BossFight || D->Flow == EScytheFlow::BossIntro) Sub = TEXT("THE DEVIL AWAITS");
-	else if (D->Flow == EScytheFlow::GateOpen) Sub = TEXT("FOG GATE OPEN");
-	else if (D->Flow == EScytheFlow::StageClear) Sub = TEXT("");
-	else Sub = FString::Printf(TEXT("WAVE %d / %d   |   %d devils remain"), FMath::Max(1, D->WaveInStage), D->GetWavesInStage(), D->EnemiesAlive + D->EnemiesQueued);
-	Txt(Sub, W * 0.5f, 62.f, FLinearColor(0.9f, 0.6f, 0.6f, 1.f), 1.0f, true);
-	Txt(FormatTime(D->RunTime) + TEXT("   ") + (ScytheSession::bWeekly ? FString(TEXT("WEEKLY")) : FString(ScytheSession::DifficultyName())),
-		W - 30.f - 150.f, 24.f, FLinearColor(0.8f, 0.75f, 0.7f, 0.8f), 0.95f, true);
-
-	// crosshair dot
-	DrawRect(FLinearColor(1.f, 0.f, 0.1f, 0.7f), W * 0.5f - 2.f, H * 0.5f - 2.f, 4.f, 4.f);
-
-	// controls hint (first seconds of a run)
-	if (D->StageIndex == 0 && D->RunTime < 22.f)
+	if (D->Flow == EScytheFlow::BossFight || D->Flow == EScytheFlow::BossIntro) Sub = TEXT("Boss");
+	else if (D->Flow == EScytheFlow::GateOpen) Sub = TEXT("Enter the fog gate");
+	else if (D->Flow != EScytheFlow::StageClear)
 	{
-		const float A = FMath::Clamp((22.f - D->RunTime) / 3.f, 0.f, 1.f);
-		const FLinearColor C(1.f, 1.f, 1.f, 0.7f * A);
-		Txt(TEXT("WASD move   MOUSE look   LMB combo (3rd hit = finisher)   SPACE dodge (perfect dodge = bullet time)"), W * 0.5f, H - 214.f, C, 0.85f, true);
-		Txt(TEXT("F parry (time it right before a hit)   TAB lock-on   hold RMB 2s = Abyssal Charge   ESC pause"), W * 0.5f, H - 192.f, C, 0.85f, true);
-		Txt(TEXT("SHIFT run   tap + hold SHIFT fast run   CTRL walk   Bosses: break their poise, then hit for a RIPOSTE"), W * 0.5f, H - 170.f, C, 0.85f, true);
+		Sub = FString::Printf(TEXT("Wave %d / %d  -  %d left"), FMath::Max(1, D->WaveInStage), D->GetWavesInStage(), D->EnemiesAlive + D->EnemiesQueued);
+	}
+	Txt(FString::Printf(TEXT("%s"), Def.Name), Pad, 24.f * Res, Bone, 1.1f, false, Big);
+	const float RowH = TextSize(Def.Name, 1.1f, true).Y + 6.f;
+	Txt(Sub, Pad, 24.f * Res + RowH, FLinearColor(0.85f, 0.85f, 0.9f, 0.85f), 0.9f, false);
+	const FString ScoreStr = FString::Printf(TEXT("%lld"), P->Score);
+	const FString TimeStr = FormatTime(D->RunTime);
+	Txt(ScoreStr, W - Pad - TextSize(ScoreStr, 1.1f, true).X, 24.f * Res, Bone, 1.1f, false, Big);
+	Txt(TimeStr, W - Pad - TextSize(TimeStr, 0.9f, false).X, 24.f * Res + RowH, FLinearColor(0.85f, 0.85f, 0.9f, 0.7f), 0.9f, false);
+
+	// controls hint: one quiet line, first seconds of a run only
+	if (D->StageIndex == 0 && D->RunTime < 14.f)
+	{
+		const float A = FMath::Clamp((14.f - D->RunTime) / 3.f, 0.f, 1.f);
+		Txt(TEXT("WASD move   LMB attack   SPACE dodge   F parry   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
 	}
 }
 

@@ -86,6 +86,15 @@ public:
 	void AddBlood(float Amount);
 	void AddKillReward(bool bExecuted);
 
+	// ---- Automated playtest bot (-ScytheAutoPlay): presses the same actions a human would ----
+	void SetBot(bool bOn) { bBot = bOn; }
+	bool IsBot() const { return bBot; }
+	FVector BotGoal = FVector::ZeroVector; // when bBotHasGoal: walk here instead of fighting
+	bool bBotHasGoal = false;
+	int32 BotSwings = 0;
+	int32 BotDodges = 0;
+	int32 BotParries = 0;
+
 	static constexpr float HybridCost = 50.f;
 	static constexpr float HealCost = 40.f;
 	static constexpr float ChargeCost = 20.f;
@@ -101,6 +110,7 @@ private:
 	bool Held(const FKey& A, const FKey& B) const;
 	FVector GetMoveInputWorld() const;
 	void UpdateLook(float Dt);
+	void UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge, bool& bParry);
 
 	// ---- Actions ----
 	void StartAttack();
@@ -110,6 +120,8 @@ private:
 	void StartParry();
 	void ToggleLock();
 	void UpdateLockOn(float Dt);
+	void ApplyCameraArm(float Dt);
+	float ArmDesired = 430.f;
 	void UpdateCharge(float Dt, bool bHeld);
 	void ReleaseCharge();
 	void StartHybrid();
@@ -191,6 +203,11 @@ private:
 
 	void EndSlowmo();
 	void BeginPerfectDodge();
+
+	bool bBot = false;
+	float BotAtkTimer = 0.f;
+	float BotDodgeTimer = 0.f;
+	float BotParryTimer = 0.f;
 
 	TWeakObjectPtr<APlayerController> PCache;
 	FVector BoomOffsetBase = FVector(0.f, 55.f, 85.f);

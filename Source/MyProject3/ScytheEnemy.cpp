@@ -3,6 +3,7 @@
 #include "ScytheDirector.h"
 #include "ScytheAssets.h"
 #include "ScytheBlood.h"
+#include "ScytheGore.h"
 #include "ScytheSession.h"
 
 #include "Components/CapsuleComponent.h"
@@ -381,11 +382,24 @@ bool AScytheEnemy::ReceiveHit(float Dmg, const FVector& KnockVelocity, bool bBre
 	Health -= Dmg;
 	HitFlash = 1.f;
 
+	// the cut: remember where it came from, and flash a slash line through the body
+	LastHitDir = KnockVelocity.IsNearlyZero() ? GetActorForwardVector() : KnockVelocity.GetSafeNormal();
+	LastHitDmg = Dmg;
+	bLastHeavy = bBreakPoise;
+	const FVector Across = FVector::CrossProduct(LastHitDir, FVector::UpVector).RotateAngleAxis(FMath::FRandRange(-40.f, 40.f), LastHitDir);
+	ScytheGore::SlashFlash(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 20.f), Across, bBreakPoise ? 320.f : 230.f);
+
 	if (Health <= 0.f)
 	{
 		Health = 0.f;
 		Die();
 		return true;
+	}
+
+	// a heavy blow that does not kill can still take an arm
+	if (bBreakPoise && FMath::FRand() < 0.4f)
+	{
+		ScytheGore::Sever(GetMesh(), FMath::RandBool() ? ScytheGore::ArmL : ScytheGore::ArmR, LastHitDir, 0.9f);
 	}
 
 	Poise -= bBreakPoise ? MaxPoise : (25.f + Dmg * 0.05f);
@@ -416,12 +430,31 @@ void AScytheEnemy::Die()
 	EyeLight->SetIntensity(0.f);
 
 	AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 40), FVector::UpVector, 26, 1.3f, 1.2f);
+	Dismember(LastHitDmg, bLastHeavy);
 
 	if (UScytheDirector* D = GetWorld()->GetSubsystem<UScytheDirector>())
 	{
 		D->OnEnemyKilled(this);
 	}
 	SetLifeSpan(3.5f);
+}
+
+void AScytheEnemy::Dismember(float Dmg, bool bHeavy)
+{
+	// how violent was the killing blow? overkill and heavy swings take more of the body with them
+	const bool bOverkill = Dmg > MaxHealth * 2.2f;
+	int32 Cuts = bHeavy ? FMath::RandRange(2, 3) : (FMath::FRand() < 0.7f ? 1 : 2);
+	if (bOverkill) ++Cuts;
+
+	TArray<uint8> Order = { ScytheGore::ArmL, ScytheGore::ArmR, ScytheGore::LegL, ScytheGore::LegR };
+	for (int32 i = Order.Num() - 1; i > 0; --i) Order.Swap(i, FMath::RandRange(0, i));
+	if ((bHeavy || bOverkill) && FMath::FRand() < 0.45f) Order.Insert(ScytheGore::Head, 0);
+
+	const float Power = bHeavy ? 1.3f : 1.f;
+	for (int32 i = 0; i < Order.Num() && Cuts > 0; ++i)
+	{
+		if (ScytheGore::Sever(GetMesh(), Order[i], LastHitDir, Power)) --Cuts;
+	}
 }
 
 void AScytheEnemy::AddPoiseDamage(float Amount)

@@ -1,0 +1,352 @@
+#include "ScytheGore.h"
+#include "ScytheBlood.h"
+#include "ScytheSession.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
+
+namespace
+{
+	TArray<TWeakObjectPtr<AScytheLimb>> GLimbs;
+	constexpr int32 MaxLimbs = 18;
+
+	UStaticMesh* BasicShape(const TCHAR* Name)
+	{
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
+	}
+
+	// glow = emissive blood material (reads as wet flesh), otherwise a plain tinted shape
+	UMaterialInstanceDynamic* MakeMat(const FLinearColor& Color, bool bGlow)
+	{
+		UMaterialInterface* Base = bGlow ? AScytheBloodDrop::GetBloodMaterial() : nullptr;
+		if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (!Base) return nullptr;
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, GetTransientPackage());
+		if (MID) MID->SetVectorParameterValue(TEXT("Color"), Color);
+		return MID;
+	}
+
+	int32 FindBone(const USkeletalMeshComponent* Body, const TCHAR* Suffix)
+	{
+		int32 Best = INDEX_NONE;
+		int32 BestLen = MAX_int32;
+		const int32 Num = Body->GetNumBones();
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const FString Name = Body->GetBoneName(i).ToString();
+			if (Name.EndsWith(Suffix, ESearchCase::IgnoreCase) && Name.Len() < BestLen)
+			{
+				Best = i;
+				BestLen = Name.Len();
+			}
+		}
+		return Best;
+	}
+
+	struct FPartDef
+	{
+		const TCHAR* RootBone;
+		const TCHAR* TipBone;
+		float RadiusFrac;
+		FLinearColor Color;
+	};
+
+	const FLinearColor SuitColor(0.10f, 0.10f, 0.13f);
+	const FLinearColor SkinColor(0.60f, 0.41f, 0.33f);
+
+	const FPartDef& PartDef(uint8 Part)
+	{
+		static const FPartDef Defs[ScytheGore::PartCount] = {
+			{ TEXT("Head"),      TEXT("HeadTop_End"), 0.50f, SkinColor },
+			{ TEXT("LeftArm"),   TEXT("LeftHand"),    0.13f, SuitColor },
+			{ TEXT("RightArm"),  TEXT("RightHand"),   0.13f, SuitColor },
+			{ TEXT("LeftUpLeg"), TEXT("LeftFoot"),    0.12f, SuitColor },
+			{ TEXT("RightUpLeg"),TEXT("RightFoot"),   0.12f, SuitColor },
+		};
+		return Defs[FMath::Min<uint8>(Part, ScytheGore::PartCount - 1)];
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Limb
+// ---------------------------------------------------------------------------------------------------------------------
+
+AScytheLimb::AScytheLimb()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Chunk = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Chunk"));
+	RootComponent = Chunk;
+	Chunk->SetMobility(EComponentMobility::Movable);
+	Chunk->SetCastShadow(false);
+	Stump = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Stump"));
+	Stump->SetupAttachment(Chunk);
+	Stump->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Stump->SetCastShadow(false);
+	InitialLifeSpan = 14.f;
+}
+
+void AScytheLimb::Init(const FVector& JointLoc, const FVector& Axis, float Length, float Radius, const FLinearColor& Color, bool bIsHead, const FVector& Velocity)
+{
+	UStaticMesh* Shape = BasicShape(bIsHead ? TEXT("Sphere") : TEXT("Cylinder"));
+	UStaticMesh* Disc = BasicShape(TEXT("Cylinder"));
+	if (!Shape || !Disc)
+	{
+		Destroy();
+		return;
+	}
+
+	// keep the number of live chunks bounded
+	GLimbs.RemoveAll([](const TWeakObjectPtr<AScytheLimb>& L) { return !L.IsValid(); });
+	while (GLimbs.Num() >= MaxLimbs)
+	{
+		if (AScytheLimb* Old = GLimbs[0].Get()) Old->Destroy();
+		GLimbs.RemoveAt(0);
+	}
+	GLimbs.Add(this);
+
+	const FVector Dir = Axis.GetSafeNormal();
+	const float Len = bIsHead ? Radius * 2.f : Length;
+	SetActorLocationAndRotation(JointLoc + Dir * Len * 0.5f, FRotationMatrix::MakeFromZ(Dir).Rotator());
+
+	Chunk->SetStaticMesh(Shape);
+	const float Width = Radius * 2.f / 100.f;
+	Chunk->SetWorldScale3D(FVector(Width, Width, Len / 100.f));
+	if (UMaterialInstanceDynamic* M = MakeMat(Color, false)) Chunk->SetMaterial(0, M);
+
+	// open wound at the joint end: a thin glossy red disc, so the cut reads from every angle
+	Stump->SetStaticMesh(Disc);
+	if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(0.85f, 0.04f, 0.06f), true)) Stump->SetMaterial(0, M);
+	const float ParentZ = FMath::Max(Chunk->GetComponentScale().Z, 0.01f);
+	Stump->SetRelativeLocation(FVector(0.f, 0.f, bIsHead ? -46.f : -50.5f));
+	Stump->SetRelativeScale3D(FVector(bIsHead ? 0.55f : 1.04f, bIsHead ? 0.55f : 1.04f, 0.035f / ParentZ));
+
+	Chunk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Chunk->SetCollisionObjectType(ECC_PhysicsBody);
+	Chunk->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Chunk->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Chunk->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	Chunk->SetNotifyRigidBodyCollision(true);
+	Chunk->OnComponentHit.AddDynamic(this, &AScytheLimb::OnLimbHit);
+	Chunk->SetSimulatePhysics(true);
+	Chunk->SetEnableGravity(true);
+	Chunk->SetMassOverrideInKg(NAME_None, bIsHead ? 5.f : 8.f, true);
+	Chunk->SetLinearDamping(0.12f);
+	Chunk->SetAngularDamping(0.5f);
+	Chunk->SetPhysicsLinearVelocity(Velocity);
+	Chunk->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(240.f, 720.f));
+}
+
+void AScytheLimb::OnLimbHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// a wet slap on the floor: leave a smear (first few landings only, rate limited)
+	if (SplatCooldown > 0.f || Splats >= 4 || NormalImpulse.Size() < 400.f) return;
+	SplatCooldown = 0.35f;
+	++Splats;
+	AScytheBloodDrop::Splat(GetWorld(), Hit.ImpactPoint + FVector(0.f, 0.f, 10.f), 2.6f - 0.3f * Splats, Chunk->GetComponentVelocity());
+	AScytheBloodDrop::Burst(GetWorld(), Hit.ImpactPoint + FVector(0.f, 0.f, 6.f), Hit.ImpactNormal, 6, 0.35f, 0.8f);
+}
+
+void AScytheLimb::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+	SplatCooldown -= DeltaSeconds;
+
+	// blood trail while it is fresh
+	if (Age < 2.2f)
+	{
+		DripTimer += DeltaSeconds;
+		const float Interval = 0.045f + Age * 0.06f;
+		if (DripTimer >= Interval)
+		{
+			DripTimer = 0.f;
+			const FVector Vel = Chunk->GetComponentVelocity();
+			AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() - Vel.GetSafeNormal() * 20.f, -Vel.GetSafeNormal(), 1, 0.12f, 0.6f);
+		}
+	}
+	// shrink out at the end of its life instead of popping
+	const float Left = GetLifeSpan();
+	if (Left > 0.f && Left < 1.f) SetActorScale3D(FVector(FMath::Max(Left, 0.05f)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Spurt
+// ---------------------------------------------------------------------------------------------------------------------
+
+AScytheSpurt::AScytheSpurt()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	StumpCap = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StumpCap"));
+	StumpCap->SetupAttachment(Root);
+	StumpCap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StumpCap->SetCastShadow(false);
+}
+
+void AScytheSpurt::Init(USkeletalMeshComponent* Body, FName Bone, const FVector& OutDir, float StumpRadius, float Duration)
+{
+	Dir = OutDir.GetSafeNormal();
+	Life = Duration;
+	if (UStaticMesh* Sphere = BasicShape(TEXT("Sphere")))
+	{
+		StumpCap->SetStaticMesh(Sphere);
+		StumpCap->SetWorldScale3D(FVector(StumpRadius * 2.f / 100.f));
+		if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(0.9f, 0.03f, 0.05f), true)) StumpCap->SetMaterial(0, M);
+	}
+	if (Body)
+	{
+		AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bone);
+	}
+	SetLifeSpan(Life + 3.f);
+}
+
+void AScytheSpurt::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+	if (Age > Life) return;
+
+	// heartbeat pulses: strong gush, short pause, weaker as the blood runs out
+	const float Fade = 1.f - Age / Life;
+	const float Pulse = FMath::Max(0.f, FMath::Sin(Age * 13.f));
+	Acc += DeltaSeconds * (10.f + 70.f * Pulse * Pulse) * Fade;
+	const int32 N = FMath::FloorToInt(Acc);
+	if (N > 0)
+	{
+		Acc -= N;
+		AScytheBloodDrop::Burst(GetWorld(), GetActorLocation(), Dir, FMath::Min(N, 5), (0.5f + 0.55f * Pulse) * (0.5f + Fade), 0.7f);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Slash flash
+// ---------------------------------------------------------------------------------------------------------------------
+
+AScytheSlashFlash::AScytheSlashFlash()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Glow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Glow"));
+	RootComponent = Glow;
+	Core = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Core"));
+	Core->SetupAttachment(Glow);
+	for (UStaticMeshComponent* C : { Glow.Get(), Core.Get() })
+	{
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+	}
+	InitialLifeSpan = 0.3f;
+}
+
+void AScytheSlashFlash::Init(const FVector& Center, const FVector& Dir, float InSize)
+{
+	Size = InSize;
+	UStaticMesh* Cube = BasicShape(TEXT("Cube"));
+	if (!Cube)
+	{
+		Destroy();
+		return;
+	}
+	Glow->SetStaticMesh(Cube);
+	Core->SetStaticMesh(Cube);
+	if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(5.f, 0.15f, 0.2f), true)) Glow->SetMaterial(0, M);
+	if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(9.f, 8.f, 8.f), true)) Core->SetMaterial(0, M);
+	SetActorLocationAndRotation(Center, FRotationMatrix::MakeFromX(Dir.GetSafeNormal()).Rotator());
+	Glow->SetWorldScale3D(FVector(0.1f, 0.05f, 0.05f));
+}
+
+void AScytheSlashFlash::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+	constexpr float Life = 0.16f;
+	const float T = FMath::Clamp(Age / Life, 0.f, 1.f);
+	// the cut shoots out fast, then thins to nothing
+	const float Reach = FMath::InterpEaseOut(0.15f, 1.f, FMath::Min(T * 3.f, 1.f), 3.f) * Size / 100.f;
+	const float Thick = (1.f - T) * (1.f - T) * 0.07f;
+	Glow->SetWorldScale3D(FVector(Reach, Thick * 1.8f, Thick * 1.8f));
+	Core->SetRelativeScale3D(FVector(1.f, 0.45f, 0.45f));
+	if (T >= 1.f) Destroy();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------------------------------------------------
+
+void ScytheGore::SlashFlash(UWorld* World, const FVector& Center, const FVector& Dir, float Size)
+{
+	if (!World || !ScytheSession::Settings.bGore) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AScytheSlashFlash* F = World->SpawnActor<AScytheSlashFlash>(AScytheSlashFlash::StaticClass(), Center, FRotator::ZeroRotator, SP))
+	{
+		F->Init(Center, Dir, Size);
+	}
+}
+
+bool ScytheGore::Sever(USkeletalMeshComponent* Body, uint8 Part, const FVector& SlashDir, float Power)
+{
+	if (!Body || !Body->GetWorld() || !ScytheSession::Settings.bGore) return false;
+
+	const FPartDef& Def = PartDef(Part);
+	const int32 RootIdx = FindBone(Body, Def.RootBone);
+	const int32 TipIdx = FindBone(Body, Def.TipBone);
+	if (RootIdx == INDEX_NONE || TipIdx == INDEX_NONE)
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			FString All;
+			for (int32 i = 0; i < Body->GetNumBones(); ++i) All += Body->GetBoneName(i).ToString() + TEXT(" ");
+			UE_LOG(LogTemp, Warning, TEXT("[ScytheGore] bones not found for part %d (%s -> %s). Bones: %s"), Part, Def.RootBone, Def.TipBone, *All);
+		}
+		return false;
+	}
+
+	const FName RootName = Body->GetBoneName(RootIdx);
+	if (Body->IsBoneHiddenByName(RootName)) return false;
+
+	const FVector Joint = Body->GetBoneLocation(RootName, EBoneSpaces::WorldSpace);
+	FVector Tip = Body->GetBoneLocation(Body->GetBoneName(TipIdx), EBoneSpaces::WorldSpace);
+	FVector Axis = Tip - Joint;
+	float Len = Axis.Size();
+	if (Len < 5.f)
+	{
+		Axis = Part == ScytheGore::Head ? FVector::UpVector : FVector::DownVector;
+		Len = 40.f;
+	}
+	const bool bHead = (Part == ScytheGore::Head);
+	const float Radius = bHead ? FMath::Clamp(Len * 0.5f, 9.f, 24.f) : FMath::Max(4.f, Len * Def.RadiusFrac);
+	const FVector Dir = SlashDir.GetSafeNormal();
+
+	// 1. the victim loses the part
+	Body->HideBoneByName(RootName, PBO_None);
+
+	// 2. a physical chunk flies off along the slash
+	FVector Vel = Dir * FMath::FRandRange(380.f, 700.f) * Power + FVector(0.f, 0.f, FMath::FRandRange(220.f, 420.f) * Power);
+	Vel += FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), 0.f);
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AScytheLimb* L = Body->GetWorld()->SpawnActor<AScytheLimb>(AScytheLimb::StaticClass(), Joint, FRotator::ZeroRotator, SP))
+	{
+		L->Init(Joint, bHead ? FVector::UpVector : Axis, Len * (bHead ? 1.f : 1.12f), Radius, Def.Color, bHead, Vel);
+	}
+
+	// 3. the stump pumps blood
+	if (AScytheSpurt* S = Body->GetWorld()->SpawnActor<AScytheSpurt>(AScytheSpurt::StaticClass(), Joint, FRotator::ZeroRotator, SP))
+	{
+		const FVector Out = (bHead ? FVector::UpVector : Axis.GetSafeNormal()) + Dir * 0.5f;
+		S->Init(Body, RootName, Out, Radius * (bHead ? 0.55f : 0.9f), bHead ? 2.4f : 1.9f);
+	}
+
+	// 4. the hit itself
+	AScytheBloodDrop::Burst(Body->GetWorld(), Joint, Dir, bHead ? 26 : 18, 1.4f, 1.1f);
+	SlashFlash(Body->GetWorld(), Joint, FVector::CrossProduct(Dir, FVector::UpVector).RotateAngleAxis(FMath::FRandRange(-35.f, 35.f), Dir), 260.f);
+	return true;
+}
