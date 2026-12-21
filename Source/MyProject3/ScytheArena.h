@@ -46,6 +46,7 @@ private:
 
 	// Rain Alley dressing (designed night alley: brick walls, windows, fire escapes, neon, props, wires, rain)
 	void BuildAlley(const struct FScytheStageDef& Def);
+	void SetupRain();
 	void BuildSchool(const struct FScytheStageDef& Def);
 	void BuildRooftop(const struct FScytheStageDef& Def);
 	AStaticMeshActor* Part(const TCHAR* ShapeName, const FVector& Center, const FVector& HalfExtent, const FRotator& Rot, const FLinearColor& Color, bool bCollide, bool bGlow = false);

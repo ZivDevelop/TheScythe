@@ -188,21 +188,7 @@ void AScytheHUD::DrawHUD()
 	if (P && D->IsRunFlow())
 	{
 		const float LowHp = FMath::Clamp(1.f - (P->Health / FMath::Max(P->MaxHealth, 1.f)) * 2.f, 0.f, 1.f);
-		// night rain: screen-space streaks (world geometry would be eaten by the ink outline pass); indoors (the school) it stays dry
-		if (ScytheStages::Get(D->StageIndex).Layout != 1)
-		{
-			const float Sw = Canvas->SizeX, Sh = Canvas->SizeY;
-			for (int32 i = 0; i < 130; ++i)
-			{
-				const float U = FMath::Frac(FMath::Sin(i * 12.9898f) * 43758.55f);
-				const float V = FMath::Frac(FMath::Sin(i * 78.233f) * 12345.68f);
-				const float Speed = 1500.f + 1100.f * V;
-				const float X = FMath::Fmod(U * Sw * 1.3f - T * 150.f * (0.6f + V) + Sw * 4.f, Sw * 1.3f) - Sw * 0.1f;
-				const float Y = FMath::Fmod(V * Sh * 3.1f + T * Speed, Sh * 1.25f) - Sh * 0.1f;
-				const float Len = 22.f + 46.f * V;
-				DrawLine(X, Y, X - Len * 0.12f, Y + Len, FLinearColor(0.72f, 0.82f, 1.f, 0.08f + 0.20f * U), 1.f);
-			}
-		}
+		// (no screen-space rain: the rain is world geometry now, outdoors only)
 		DrawEdgeBlood(FMath::Max(P->HurtFlash, LowHp * (0.5f + 0.5f * FMath::Sin(T * 6.f))));
 		if (P->bHybrid) DrawEdgeBlood(0.55f);
 		DrawEnemies(P);

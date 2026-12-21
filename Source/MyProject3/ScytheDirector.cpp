@@ -1060,11 +1060,25 @@ void UScytheDirector::SpawnEnemy(uint8 Type)
 
 // -------------------------------------------------------------- Tick
 
+namespace
+{
+	// The music and the rain bed live outside the world: reopening the level (a new run, a retry) must not restart them.
+	TWeakObjectPtr<UAudioComponent> GMusic;
+	FName GMusicName;
+	TWeakObjectPtr<UAudioComponent> GRain;
+}
+
 void UScytheDirector::SetMusic(const TCHAR* Name)
 {
-	if (CurrentMusic == FName(Name)) return;
+	if (GMusicName == FName(Name) && GMusic.IsValid())
+	{
+		MusicComp = GMusic.Get();
+		return;
+	}
+	GMusicName = Name;
 	CurrentMusic = FName(Name);
 
+	if (GMusic.IsValid()) MusicComp = GMusic.Get();
 	if (MusicComp)
 	{
 		MusicComp->bAutoDestroy = true;
@@ -1073,7 +1087,8 @@ void UScytheDirector::SetMusic(const TCHAR* Name)
 	}
 	if (USoundBase* S = ScytheAudio::Get(Name))
 	{
-		MusicComp = UGameplayStatics::SpawnSound2D(GetWorld(), S, 0.01f, 1.f, 0.f, nullptr, false, false);
+		MusicComp = UGameplayStatics::SpawnSound2D(GetWorld(), S, 0.01f, 1.f, 0.f, nullptr, true, false);
+		GMusic = MusicComp;
 		if (MusicComp)
 		{
 			MusicComp->bIsUISound = true; // keeps playing while the game is paused
@@ -1096,8 +1111,6 @@ void UScytheDirector::UpdateAudio(float Dt)
 		break;
 	case EScytheFlow::BossIntro:
 	case EScytheFlow::BossFight:
-		SetMusic(TEXT("music_boss"));
-		break;
 	case EScytheFlow::Intermission:
 	case EScytheFlow::Active:
 	case EScytheFlow::GateOpen:
@@ -1111,11 +1124,13 @@ void UScytheDirector::UpdateAudio(float Dt)
 	const float Vol = ScytheSession::Settings.Volume;
 	if (MusicComp) MusicComp->SetVolumeMultiplier(0.55f * Vol);
 
+	if (GRain.IsValid()) RainComp = GRain.Get();
 	if (!RainComp)
 	{
 		if (USoundBase* Rain = ScytheAudio::Get(TEXT("rain_loop")))
 		{
-			RainComp = UGameplayStatics::SpawnSound2D(GetWorld(), Rain, 0.01f, 1.f, 0.f, nullptr, false, false);
+			RainComp = UGameplayStatics::SpawnSound2D(GetWorld(), Rain, 0.01f, 1.f, 0.f, nullptr, true, false);
+			GRain = RainComp;
 			if (RainComp)
 			{
 				RainComp->bIsUISound = true;
@@ -1123,7 +1138,9 @@ void UScytheDirector::UpdateAudio(float Dt)
 			}
 		}
 	}
-	if (RainComp) RainComp->SetVolumeMultiplier(0.3f * Vol);
+	// rain is heard outdoors only: silent in the school and in the menus' backdrop
+	const bool bIndoors = IsRunFlow() && ScytheStages::Get(StageIndex).Layout == 1;
+	if (RainComp) RainComp->SetVolumeMultiplier((bIndoors ? 0.f : 0.22f) * Vol);
 }
 
 // ---------------------------------------------------------------- Auto test

@@ -658,7 +658,23 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 	// ---------- overhead fill so the fight space itself reads: cold + warm pools
 	AddLight(FVector(-100.f, 0.f, 900.f), FLinearColor(0.35f, 0.5f, 1.f), 26000.f, 2400.f);
 	AddLight(FVector(900.f, -300.f, 800.f), FLinearColor(1.f, 0.45f, 0.35f), 18000.f, 1800.f);
+	SetupRain();
+}
 
+// Outdoor areas only: a light curtain of thin streaks around the camera. Faint on purpose; it must never hide a fighter.
+void AScytheArena::SetupRain()
+{
+	RainISM = Batch(TEXT("Cube"), FLinearColor(0.55f, 0.68f, 0.9f) * 0.5f, true);
+	if (!RainISM) return;
+	RainISM->SetCastShadow(false);
+	FRandomStream R(777);
+	RainPos.Reset();
+	for (int32 i = 0; i < 180; ++i)
+	{
+		const FVector P = Origin + FVector(R.FRandRange(-1200.f, 1200.f), R.FRandRange(-1200.f, 1200.f), R.FRandRange(0.f, 1500.f));
+		RainPos.Add(P);
+		Inst(RainISM, P, FVector(0.012f * 50.f, 0.012f * 50.f, 45.f));
+	}
 }
 
 void AScytheArena::Tick(float Dt)
@@ -1012,4 +1028,5 @@ void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
 	AddLight(FVector(0, 0, 900.f), FLinearColor(0.35f, 0.4f, 0.9f), 120000.f, 3600.f);
 	AddLight(FVector(-Hf + 200.f, 0, 400.f), Red, 60000.f, 2400.f);
 	AddLight(FVector(Hf - 300.f, 0, 400.f), Cyan, 40000.f, 2400.f);
+	SetupRain();
 }
