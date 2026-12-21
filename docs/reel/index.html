@@ -13,7 +13,7 @@
   .sub { color: #a9a3c2; margin: 0 0 28px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 22px; }
   figure { margin: 0; background: #1e1c2b; border: 1px solid #2f2b45; border-radius: 10px; overflow: hidden; }
-  figure img { display: block; width: 100%; height: auto; background: #000; }
+  figure img, figure video { display: block; width: 100%; height: auto; background: #000; }
   figcaption { padding: 12px 16px 16px; }
   figcaption b { display: block; font-size: 17px; margin-bottom: 4px; }
   .note { color: #b9b3d2; font-size: 14px; }
@@ -26,6 +26,7 @@
 <body>
 <main>
   <h1>The Scythe: mechanics reel</h1>
+  <p class="sub"><b>Rebuild, step 1 (control and feel).</b> The script-posed parry, block and dodge clips were twitchy, so the original clips are back (parry and block use the original crouch guard, dodge the fast-run clip). Added cancels: dodge cancels any swing from its first quarter, parry cancels the late half of a swing, attack and parry cancel the tail of a dodge, a charge wind-up and a block can be dodged out of, a parry keeps momentum from a run, turning is faster, the flinch is shorter and the finisher hit-stop is 80 ms. The five 1920x1080 clips below were recorded after this change by a bot player, so the new cancels are not exercised in them and nothing here has been played by hand yet.</p>
   <p class="sub">Every clip is recorded from the running game (Unreal 5.9), not mocked up. Original devils, Leech Queen boss, Rain Alley, parry and block, and the new run loop.</p>
   <div class="grid">
     <figure>
@@ -37,7 +38,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="charge.gif" alt="Charge attack" loading="lazy">
+      <video src="charge.mp4" autoplay loop muted playsinline controls preload="metadata" alt="Charge attack" loading="lazy">
       <figcaption>
         <span class="tag">MECHANIC</span>
         <b>Charge attack</b>
@@ -45,7 +46,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="dodge.gif" alt="Dodge" loading="lazy">
+      <video src="dodge.mp4" autoplay loop muted playsinline controls preload="metadata" alt="Dodge" loading="lazy">
       <figcaption>
         <span class="tag">MECHANIC</span>
         <b>Dodge</b>
@@ -53,7 +54,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="parry.gif" alt="Parry" loading="lazy">
+      <video src="parry.mp4" autoplay loop muted playsinline controls preload="metadata" alt="Parry" loading="lazy">
       <figcaption>
         <span class="tag">MECHANIC</span>
         <b>Parry</b>
@@ -61,7 +62,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="block.gif" alt="Block" loading="lazy">
+      <video src="block.mp4" autoplay loop muted playsinline controls preload="metadata" alt="Block" loading="lazy">
       <figcaption>
         <span class="tag">MECHANIC</span>
         <b>Block</b>
@@ -69,23 +70,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="move_parry.gif" alt="Parry animation" loading="lazy">
-      <figcaption>
-        <span class="tag">ANIMATION</span>
-        <b>Parry animation</b>
-        <div class="note">The hand-authored parry clip, normal speed then slow motion.</div>
-      </figcaption>
-    </figure>
-    <figure>
-      <img src="move_block.gif" alt="Block animation" loading="lazy">
-      <figcaption>
-        <span class="tag">ANIMATION</span>
-        <b>Block animation</b>
-        <div class="note">Guard enter, hold loop and recoil on two blocked hits.</div>
-      </figcaption>
-    </figure>
-    <figure>
-      <img src="fight.gif" alt="Hit effects and enemies" loading="lazy">
+      <video src="fight.mp4" autoplay loop muted playsinline controls preload="metadata" alt="Hit effects and enemies" loading="lazy">
       <figcaption>
         <span class="tag">COMBAT</span>
         <b>Hit effects and enemies</b>
@@ -154,14 +139,6 @@
         <span class="tag">HERO</span>
         <b>Hit reaction</b>
         <div class="note">New hero clip: chest snaps back, head whips, arms fling wide, then guard recovers. Triggered when damage lands while free.</div>
-      </figcaption>
-    </figure>
-    <figure>
-      <img src="move_dodge.gif" alt="Dodge clip" loading="lazy">
-      <figcaption>
-        <span class="tag">HERO</span>
-        <b>Dodge clip</b>
-        <div class="note">New dedicated crouching dodge replacing the borrowed slash clip.</div>
       </figcaption>
     </figure>
     <figure>

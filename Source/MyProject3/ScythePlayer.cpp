@@ -50,7 +50,7 @@ AScythePlayer::AScythePlayer()
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bOrientRotationToMovement = true;
-	Move->RotationRate = FRotator(0.f, 1000.f, 0.f);
+	Move->RotationRate = FRotator(0.f, 1700.f, 0.f);
 	Move->MaxWalkSpeed = 520.f;
 	Move->MaxAcceleration = 3400.f;
 	Move->BrakingDecelerationWalking = 2800.f;
@@ -124,12 +124,9 @@ void AScythePlayer::LoadAssets()
 	AnimCharge = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/charge/Male_Crouch_Pose.Male_Crouch_Pose"));
 	AnimPower = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/charge/Standing_Taunt_Battlecry.Standing_Taunt_Battlecry"));
 	// Authored for this skeleton in Blender (Tools/hero/author_moves.py): both sickles stay in the hands throughout.
-	AnimParry = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Parry.Hero_Parry"));
+	// Rebuild step 1: parry, block and dodge use the original clips again (the script-posed ones twitched). Hero_Parry,
+	// Hero_Dodge and Hero_Block_* stay in Content for the side-by-side comparison in step 4.
 	AnimHurt = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_HitReact.Hero_HitReact"));
-	AnimDodge = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Dodge.Hero_Dodge"));
-	AnimBlockEnter = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Enter.Hero_Block_Enter"));
-	AnimBlockHold = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hold.Hero_Block_Hold"));
-	AnimBlockHit = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hit.Hero_Block_Hit"));
 
 	SndSwing[0] = ScytheAssets::Load<USoundBase>(TEXT("/Game/Characters/scythehybrid/charge/atacksw__mp3cut_net_.atacksw__mp3cut_net_"));
 	SndSwing[1] = ScytheAssets::Load<USoundBase>(TEXT("/Game/Characters/scythehybrid/charge/atacksw__mp3cut_net___1_.atacksw__mp3cut_net___1_"));
@@ -171,7 +168,7 @@ void AScythePlayer::UpdateLocomotionAnim()
 {
 	if (HurtAnimTimer > 0.f && AnimHurt)
 	{
-		PlayAnim(AnimHurt, 1.f, false);
+		PlayAnim(AnimHurt, 1.8f, false);
 		return;
 	}
 	const float Speed = GetVelocity().Size2D();
@@ -549,9 +546,14 @@ void AScythePlayer::Tick(float Dt)
 	{
 		ActTime += Dt;
 		if (bAtkPressed) bBuffered = true;
-		if (bDodgePressed && DodgeCooldown <= 0.f && ActTime > ActDuration * 0.35f)
+		if (bDodgePressed && DodgeCooldown <= 0.f && ActTime > ActDuration * 0.22f)
 		{
-			StartDodge(MoveDir); // dodge-cancel after the hit lands
+			StartDodge(MoveDir); // dodge-cancel: any swing, from its first quarter on
+			break;
+		}
+		if (bParryPressed && ParryCooldown <= 0.f && ActTime > ActDuration * 0.5f)
+		{
+			StartParry();
 			break;
 		}
 		if (!bHitDone && ActTime >= ActDuration * 0.36f)
@@ -574,6 +576,13 @@ void AScythePlayer::Tick(float Dt)
 	{
 		ActTime += Dt;
 		DodgeIFrames = FMath::Max(0.f, DodgeInvuln - ActTime);
+		if (bAtkPressed) bBuffered = true;
+		if (ActTime > ActDuration * 0.55f)
+		{
+			// attack and parry cancel the tail of a dodge
+			if (bBuffered) { RestoreCollision(); StartAttack(); break; }
+			if (bParryPressed && ParryCooldown <= 0.f) { RestoreCollision(); StartParry(); break; }
+		}
 		if (ActTime >= ActDuration)
 		{
 			RestoreCollision();
@@ -584,6 +593,13 @@ void AScythePlayer::Tick(float Dt)
 
 	case EScytheAct::Charge:
 	{
+		if (bDodgePressed && DodgeCooldown <= 0.f)
+		{
+			ChargeTime = 0.f; // the wind-up can always be dodged out of
+			ChargeTarget = nullptr;
+			StartDodge(MoveDir);
+			break;
+		}
 		UpdateCharge(Dt, bChargeHeld);
 		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.5f);
 		break;
@@ -592,6 +608,11 @@ void AScythePlayer::Tick(float Dt)
 	case EScytheAct::Power:
 	{
 		ActTime += Dt;
+		if (bDodgePressed && DodgeCooldown <= 0.f && ActTime > ActDuration * 0.45f)
+		{
+			StartDodge(MoveDir);
+			break;
+		}
 		if (ActTime >= ActDuration)
 		{
 			EndAct();
@@ -602,7 +623,12 @@ void AScythePlayer::Tick(float Dt)
 	case EScytheAct::Parry:
 	{
 		ActTime += Dt;
-		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.25f);
+		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.5f);
+		if (ActTime > 0.26f) // after the timing window the recovery can be cancelled
+		{
+			if (bDodgePressed && DodgeCooldown <= 0.f) { StartDodge(MoveDir); break; }
+			if (bAtkPressed) { StartAttack(); break; }
+		}
 		if (ActTime >= ActDuration)
 		{
 			if (bParryHeld) StartBlock();
@@ -615,7 +641,8 @@ void AScythePlayer::Tick(float Dt)
 	{
 		ActTime += Dt;
 		BlockHitTimer = FMath::Max(0.f, BlockHitTimer - Dt);
-		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.3f);
+		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.5f);
+		if (bDodgePressed && DodgeCooldown <= 0.f) { StartDodge(MoveDir); break; }
 		if (!bParryHeld)
 		{
 			EndAct();
@@ -893,7 +920,7 @@ void AScythePlayer::DoAttackSweep()
 		PlayAt(SndHit, Loc, 0.9f, bFinisher ? 0.85f : FMath::FRandRange(0.95f, 1.1f));
 		ScytheAudio::PlayAt(GetWorld(), TEXT("hit_flesh"), Loc, bFinisher ? 0.9f : 0.5f, bFinisher ? 0.8f : FMath::FRandRange(0.9f, 1.2f));
 		AddShake(bFinisher ? 0.9f : 0.35f);
-		HitStop(bFinisher ? 0.10f : 0.055f, bFinisher ? 0.04f : 0.06f);
+		HitStop(bFinisher ? 0.08f : 0.055f, bFinisher ? 0.04f : 0.06f);
 	}
 }
 
@@ -910,7 +937,8 @@ void AScythePlayer::StartDodge(const FVector& InputDir)
 	if (!InputDir.IsNearlyZero()) FaceDirection(DodgeDir);
 	HurtAnimTimer = 0.f;
 	LaunchCharacter(DodgeDir * 1700.f, true, false);
-	PlayAnim(AnimDodge, AnimDodge && AnimDodge != AnimFast ? FMath::Clamp(AnimDodge->GetPlayLength() / DodgeTime, 0.8f, 2.f) : 1.9f, true, true);
+	PlayAnim(AnimFast, 1.9f, true, true);
+	bBuffered = false;
 	AddShake(0.2f);
 }
 
@@ -1049,9 +1077,8 @@ void AScythePlayer::StartParry()
 	ActDuration = 0.42f;
 	bParryHit = false;
 	ParryCooldown = 0.7f;
-	GetCharacterMovement()->StopMovementImmediately();
-	const float Rate = AnimParry ? FMath::Clamp(AnimParry->GetPlayLength() / ActDuration, 0.8f, 2.5f) : 1.f;
-	PlayAnim(AnimParry, Rate, false, true);
+	GetCharacterMovement()->Velocity *= 0.35f; // keep some momentum: a parry from a run should not feel like hitting a wall
+	PlayAnim(AnimParry, 2.2f, false, true);
 	AddShake(0.1f);
 }
 
@@ -1173,9 +1200,9 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 	HitStop(0.05f, 0.1f);
 	if (AnimHurt && Act == EScytheAct::Free)
 	{
-		HurtAnimTimer = AnimHurt->GetPlayLength();
+		HurtAnimTimer = AnimHurt->GetPlayLength() / 1.8f;
 		CurAnim = nullptr;
-		PlayAnim(AnimHurt, 1.f, false, true);
+		PlayAnim(AnimHurt, 1.8f, false, true);
 	}
 
 	if (Health <= 0.f)
