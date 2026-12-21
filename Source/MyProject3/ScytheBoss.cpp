@@ -268,6 +268,7 @@ void AScytheBoss::Die()
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	EyeLight->SetIntensity(0.f);
 	AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 150.f * Size), FVector::UpVector, 70, 2.2f, 1.6f);
+	AScytheBloodDrop::Pool(GetWorld(), GetActorLocation(), 260.f * Size);
 
 	if (UScytheDirector* D = GetWorld()->GetSubsystem<UScytheDirector>())
 	{

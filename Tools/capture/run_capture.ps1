@@ -1,10 +1,10 @@
 # Films one scenario headless and turns it into docs/gifs/<name>.gif.   usage: run_capture.ps1 parry [width]
-param([string]$Name, [int]$Width = 640, [int]$ResX = 960)
+param([string]$Name, [int]$Width = 640, [int]$ResX = 960, [string]$Extra = "")
 $proj = "C:\Users\ziv27\Documents\Unreal Projects\TheScythe"
 $dir = "$proj\Saved\Capture\$Name"
 Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 $log = "$env:TEMP\scythe_cap_$Name.log"
-$p = Start-Process -FilePath "C:\Users\ziv27\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$proj\MyProject3.uproject`" /Game/ThirdPerson/Lvl_ThirdPerson -game -RenderOffScreen -nosound -ResX=$ResX -ResY=$([int]($ResX * 9 / 16)) -windowed -log -benchmark -fps=30 -ScytheCapture=$Name -abslog=$log" -PassThru
+$p = Start-Process -FilePath "C:\Users\ziv27\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$proj\MyProject3.uproject`" /Game/ThirdPerson/Lvl_ThirdPerson -game -RenderOffScreen -nosound -ResX=$ResX -ResY=$([int]($ResX * 9 / 16)) -windowed -log -benchmark -fps=30 -ScytheCapture=$Name $Extra -abslog=$log" -PassThru
 if (-not $p.WaitForExit(420000)) { Stop-Process -Id $p.Id -Force; "TIMEOUT" }
 $n = (Get-ChildItem $dir -ErrorAction SilentlyContinue | Measure-Object).Count
 "frames: $n"

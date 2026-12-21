@@ -1,4 +1,6 @@
 #include "ScythePlayer.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ScytheFoe.h"
 #include "ScytheGore.h"
 #include "ScytheAssets.h"
@@ -142,6 +144,37 @@ void AScythePlayer::LoadAssets()
 	{
 		if (!AnimAtk[i]) AnimAtk[i] = AnimAtk[0] ? AnimAtk[0] : AnimRun;
 	}
+	// Rebuild step 4: free CC0 mocap (Quaternius Universal Animation Library) retargeted onto this skeleton by Tools/anim/retarget.py.
+	// Launch with -ScytheOrig=parry,block,dodge,charge to bring the original clip of a move back (used for the side-by-side recordings).
+	// -ScytheDodgeClip=dash picks the lunge dash instead of the roll.
+	{
+		FString Orig, DodgeClip;
+		FParse::Value(FCommandLine::Get(), TEXT("ScytheOrig="), Orig);
+		FParse::Value(FCommandLine::Get(), TEXT("ScytheDodgeClip="), DodgeClip);
+		auto Use = [&Orig](const TCHAR* Move) { return !Orig.Contains(Move); };
+		const FString Moves = TEXT("/Game/Characters/scythehybrid/Moves/");
+		if (Use(TEXT("parry")))
+		{
+			AnimParry = ScytheAssets::Load<UAnimSequence>(*(Moves + TEXT("Free_Parry.Free_Parry")));
+			ParryAnimRate = 1.5f;
+		}
+		if (Use(TEXT("block")))
+		{
+			AnimBlockEnter = ScytheAssets::Load<UAnimSequence>(*(Moves + TEXT("Free_BlockEnter.Free_BlockEnter")));
+			AnimBlockHold = ScytheAssets::Load<UAnimSequence>(*(Moves + TEXT("Free_BlockHold.Free_BlockHold")));
+		}
+		if (Use(TEXT("dodge")))
+		{
+			const bool bRoll = DodgeClip != TEXT("dash"); // roll won the side-by-side: it is the one that reads as moving
+			AnimDodge = ScytheAssets::Load<UAnimSequence>(bRoll ? *(Moves + TEXT("Free_Roll.Free_Roll")) : *(Moves + TEXT("Free_Dash.Free_Dash")));
+			DodgeAnimRate = AnimDodge ? FMath::Clamp(AnimDodge->GetPlayLength() / 0.40f, 1.f, 4.f) : 1.9f;
+		}
+		if (Use(TEXT("charge")))
+		{
+			AnimChargeStrike = ScytheAssets::Load<UAnimSequence>(*(Moves + TEXT("Free_Power.Free_Power")));
+		}
+	}
+	if (!AnimChargeStrike) AnimChargeStrike = AnimAtk[2];
 	if (!AnimCharge) AnimCharge = AnimIdle;
 	if (!AnimPower) AnimPower = AnimIdle;
 	if (!AnimParry) AnimParry = AnimCharge;
@@ -970,7 +1003,7 @@ void AScythePlayer::StartDodge(const FVector& InputDir)
 	LaunchCharacter(DodgeDir * 2300.f, true, false);
 	DashFxTimer = 0.f;
 	if (PrevAct != EScytheAct::Free) UE_LOG(LogTemp, Display, TEXT("[ScytheCancel] act %d -> Dodge"), static_cast<int32>(PrevAct));
-	PlayAnim(AnimFast, 1.9f, true, true);
+	PlayAnim(AnimDodge, DodgeAnimRate, AnimDodge == AnimFast, true);
 	bBuffered = false;
 	AddShake(0.2f);
 }
@@ -1076,9 +1109,19 @@ void AScythePlayer::ReleaseCharge()
 	T->AddPoiseDamage(60.f);
 
 	const FVector Chest = T->GetActorLocation() + FVector(0, 0, 30);
-	const bool bKilled = T->ReceiveHit(Dmg, TFwd * -1.f * 900.f, true, this);
+	const bool bKilled = T->ReceiveHit(Dmg, TFwd * -1.f * 1500.f, true, this);
 	NotifyHud(Chest + FVector(0, 0, 80), FMath::Min(Dmg, 99999.f), true);
-	AScytheBloodDrop::Burst(GetWorld(), Chest, GetActorForwardVector(), 28, 1.7f, 1.3f);
+	AScytheBloodDrop::Burst(GetWorld(), Chest, GetActorForwardVector(), 40, 1.9f, 1.4f);
+	// the blow has to feel like it lands on something huge: crossed cuts, a ring of force, a camera kick
+	{
+		const FVector CutDir = (T->GetActorLocation() - OldLoc).GetSafeNormal2D();
+		const FVector Side = FVector::CrossProduct(CutDir, FVector::UpVector);
+		ScytheGore::SlashFlash(GetWorld(), Chest, (Side + FVector(0, 0, 0.6f)).GetSafeNormal(), 520.f);
+		ScytheGore::SlashFlash(GetWorld(), Chest, (-Side + FVector(0, 0, 0.5f)).GetSafeNormal(), 420.f);
+		ScytheGore::SlashFlash(GetWorld(), Chest, (FVector::UpVector + Side * 0.25f).GetSafeNormal(), 380.f);
+		const float FloorZ = T->GetActorLocation().Z - T->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		ScytheGore::Shockwave(GetWorld(), FVector(T->GetActorLocation().X, T->GetActorLocation().Y, FloorZ), 640.f);
+	}
 	if (bKilled)
 	{
 		AddKillReward(true);
@@ -1090,8 +1133,8 @@ void AScythePlayer::ReleaseCharge()
 	Score += static_cast<int64>(Dmg) * (1 + GetRankIndex());
 
 	PlayAt(SndHit, Behind, 1.f, 0.7f);
-	AddShake(1.2f);
-	HitStop(0.16f, 0.03f);
+	AddShake(2.2f);
+	HitStop(0.24f, 0.02f);
 
 	ChargeTime = 0.f;
 	ChargeTarget = nullptr;
@@ -1100,7 +1143,7 @@ void AScythePlayer::ReleaseCharge()
 	ActTime = 0.f;
 	ActDuration = 0.5f;
 	DodgeIFrames = 0.5f;
-	PlayAnim(AnimAtk[2], 1.8f, false, true);
+	PlayAnim(AnimChargeStrike, FMath::Clamp((AnimChargeStrike ? AnimChargeStrike->GetPlayLength() : 0.5f) / 0.55f, 0.8f, 3.f), false, true);
 }
 
 void AScythePlayer::StartParry()
@@ -1111,7 +1154,7 @@ void AScythePlayer::StartParry()
 	bParryHit = false;
 	ParryCooldown = 0.7f;
 	GetCharacterMovement()->Velocity *= 0.35f; // keep some momentum: a parry from a run should not feel like hitting a wall
-	PlayAnim(AnimParry, 2.2f, false, true);
+	PlayAnim(AnimParry, ParryAnimRate, false, true);
 	AddShake(0.1f);
 }
 
@@ -1289,6 +1332,18 @@ void AScythePlayer::ApplyCameraArm(float Dt)
 			const float Rel = (Axis == 0 ? Start.X - Centre.X : Start.Y - Centre.Y);
 			const float Reach = ((Dir > 0.f ? Limit : -Limit) - Rel) / Dir;
 			Arm = FMath::Min(Arm, FMath::Max(Reach, 140.f));
+		}
+	}
+	// props must never hide the hero: sweep from the head toward the camera and stop in front of whatever is in the way
+	if (PC)
+	{
+		const FVector From = GetActorLocation() + FVector(0.f, 0.f, 80.f);
+		const FVector Back = -PC->GetControlRotation().Vector();
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ScytheCamera), false, this);
+		if (GetWorld()->SweepSingleByChannel(Hit, From, From + Back * Arm, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(22.f), Q))
+		{
+			Arm = FMath::Min(Arm, FMath::Max(Hit.Distance - 12.f, 190.f));
 		}
 	}
 	// pull in quickly (never let the camera poke through), ease back out

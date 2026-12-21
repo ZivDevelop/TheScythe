@@ -17,6 +17,9 @@ namespace ScytheGore
 
 	// Bright diagonal slash flash through Center, Size cm long.
 	void SlashFlash(UWorld* World, const FVector& Center, const FVector& Dir, float Size);
+
+	// A ring of force that rushes out along the floor (heavy impacts).
+	void Shockwave(UWorld* World, const FVector& FloorCenter, float Radius);
 }
 
 // A severed body part tumbling on real rigid-body physics, dripping blood while it flies.
@@ -64,6 +67,27 @@ private:
 	float Age = 0.f;
 	float Life = 1.8f;
 	float Acc = 0.f;
+};
+
+class UInstancedStaticMeshComponent;
+
+// An expanding ring of slabs hugging the floor.
+UCLASS()
+class MYPROJECT3_API AScytheShockwave : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AScytheShockwave();
+	virtual void Tick(float DeltaSeconds) override;
+	void Init(const FVector& FloorCenter, float InRadius);
+
+private:
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Ring;
+	float Age = 0.f;
+	float Radius = 400.f;
+	FVector Centre = FVector::ZeroVector;
+	static constexpr int32 Segs = 36;
 };
 
 // A hard white/red cut line that flashes through a victim for a few frames.

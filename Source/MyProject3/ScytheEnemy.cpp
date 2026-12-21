@@ -473,6 +473,7 @@ void AScytheEnemy::Die()
 	EyeLight->SetIntensity(0.f);
 
 	AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 40), FVector::UpVector, 26, 1.3f, 1.2f);
+	AScytheBloodDrop::Pool(GetWorld(), GetActorLocation(), FMath::FRandRange(80.f, 125.f) * (Type == ScytheEnemyType::Brute ? 1.45f : 1.f));
 	Dismember(LastHitDmg, bLastHeavy);
 
 	if (UScytheDirector* D = GetWorld()->GetSubsystem<UScytheDirector>())
@@ -486,12 +487,12 @@ void AScytheEnemy::Dismember(float Dmg, bool bHeavy)
 {
 	// how violent was the killing blow? overkill and heavy swings take more of the body with them
 	const bool bOverkill = Dmg > MaxHealth * 2.2f;
-	int32 Cuts = bHeavy ? FMath::RandRange(2, 3) : (FMath::FRand() < 0.7f ? 1 : 2);
+	int32 Cuts = bHeavy ? FMath::RandRange(3, 4) : (FMath::FRand() < 0.7f ? 1 : 2);
 	if (bOverkill) ++Cuts;
 
 	TArray<uint8> Order = { ScytheGore::ArmL, ScytheGore::ArmR, ScytheGore::LegL, ScytheGore::LegR };
 	for (int32 i = Order.Num() - 1; i > 0; --i) Order.Swap(i, FMath::RandRange(0, i));
-	if ((bHeavy || bOverkill) && FMath::FRand() < 0.45f) Order.Insert(ScytheGore::Head, 0);
+	if ((bHeavy || bOverkill) && FMath::FRand() < 0.7f) Order.Insert(ScytheGore::Head, 0);
 
 	const float Power = bHeavy ? 1.3f : 1.f;
 	for (int32 i = 0; i < Order.Num() && Cuts > 0; ++i)

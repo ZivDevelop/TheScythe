@@ -85,6 +85,36 @@ def make_rain():
     _finish(mat, "M_Rain")
 
 
+def make_blood_fluid():
+    """Wet dark-red liquid for flying droplets: glossy, only a faint self-glow so it never reads as pink."""
+    mat = _new_material("M_BloodFluid")
+    if not mat:
+        return
+    c = _node(mat, unreal.MaterialExpressionConstant3Vector, -600, 0)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    c.set_editor_property("constant", unreal.LinearColor(0.42, 0.0, 0.015, 1.0))
+    lib.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    e = _node(mat, unreal.MaterialExpressionConstant3Vector, -600, 200)
+    e.set_editor_property("constant", unreal.LinearColor(0.30, 0.0, 0.01, 1.0))
+    lib.connect_material_property(e, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(_const(mat, 0.1, -600, 360), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    lib.connect_material_property(_const(mat, 0.5, -600, 460), "", unreal.MaterialProperty.MP_SPECULAR)
+    _finish(mat, "M_BloodFluid")
+
+
+def make_shock():
+    """Unlit hot-white ring for the charge shockwave (instanced slabs)."""
+    mat = _new_material("M_Shock")
+    if not mat:
+        return
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    col = _node(mat, unreal.MaterialExpressionConstant3Vector, -500, 0)
+    col.set_editor_property("constant", unreal.LinearColor(4.0, 1.6, 1.6, 1.0))
+    lib.connect_material_property(col, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    _finish(mat, "M_Shock")
+
+
 def _cdepth_at(mat, uv, probe, offset, x, y):
     off = _node(mat, unreal.MaterialExpressionMultiply, x, y)
     _link(probe, "InvSize", off, "A")
@@ -356,14 +386,15 @@ def make_blood_decal():
     # colour: deep red, a touch brighter in the middle so puddles have body
     centre = _node(mat, unreal.MaterialExpressionLinearInterpolate, -200, -240)
     c1 = _node(mat, unreal.MaterialExpressionConstant3Vector, -420, -300)
-    c1.set_editor_property("constant", unreal.LinearColor(0.20, 0.0, 0.012, 1.0))
+    c1.set_editor_property("constant", unreal.LinearColor(0.15, 0.0, 0.01, 1.0))
     c2 = _node(mat, unreal.MaterialExpressionConstant3Vector, -420, -180)
-    c2.set_editor_property("constant", unreal.LinearColor(0.46, 0.01, 0.03, 1.0))
+    c2.set_editor_property("constant", unreal.LinearColor(0.34, 0.004, 0.022, 1.0))
     _link(c1, "", centre, "A")
     _link(c2, "", centre, "B")
     _link(rad, "", centre, "Alpha")
     lib.connect_material_property(centre, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    lib.connect_material_property(_const(mat, 0.12, -420, -60), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    lib.connect_material_property(_const(mat, 0.06, -420, -60), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    lib.connect_material_property(_const(mat, 0.9, -420, 60), "", unreal.MaterialProperty.MP_SPECULAR)
     _finish(mat, "M_BloodDecal")
 
 

@@ -1,4 +1,5 @@
 #include "ScytheGore.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "ScytheBlood.h"
 #include "ScytheSession.h"
 #include "Components/SceneComponent.h"
@@ -277,6 +278,59 @@ void AScytheSlashFlash::Tick(float DeltaSeconds)
 // ---------------------------------------------------------------------------------------------------------------------
 // API
 // ---------------------------------------------------------------------------------------------------------------------
+
+AScytheShockwave::AScytheShockwave()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Ring = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Ring"));
+	RootComponent = Ring;
+	Ring->SetMobility(EComponentMobility::Movable);
+	Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ring->SetCastShadow(false);
+	InitialLifeSpan = 0.6f;
+}
+
+void AScytheShockwave::Init(const FVector& FloorCenter, float InRadius)
+{
+	Centre = FloorCenter;
+	Radius = InRadius;
+	if (UStaticMesh* Cube = BasicShape(TEXT("Cube"))) Ring->SetStaticMesh(Cube);
+	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Shock.M_Shock"))) Ring->SetMaterial(0, M);
+	else if (UMaterialInstanceDynamic* D = MakeMat(FLinearColor(6.f, 3.f, 3.f), true)) Ring->SetMaterial(0, D);
+	for (int32 i = 0; i < Segs; ++i) Ring->AddInstance(FTransform(FVector(0, 0, -9999.f)), false);
+}
+
+void AScytheShockwave::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Age += Dt;
+	constexpr float Life = 0.4f;
+	const float T = FMath::Clamp(Age / Life, 0.f, 1.f);
+	const float R = Radius * (1.f - FMath::Pow(1.f - T, 3.f)) + 20.f;
+	const float Thick = (1.f - T) * (1.f - T) * 0.28f + 0.03f;
+	const float Len = (TWO_PI * R / Segs) * 1.15f / 100.f;
+	TArray<FTransform> X;
+	X.SetNum(Segs);
+	for (int32 i = 0; i < Segs; ++i)
+	{
+		const float A = TWO_PI * i / Segs;
+		const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
+		X[i] = FTransform(FRotator(0.f, FMath::RadiansToDegrees(A) + 90.f, 0.f), Centre + Dir * R + FVector(0, 0, 6.f), FVector(Len, Thick, 0.12f * (1.f - T) + 0.02f));
+	}
+	Ring->BatchUpdateInstancesTransforms(0, X, true, true, true);
+	if (T >= 1.f) Destroy();
+}
+
+void ScytheGore::Shockwave(UWorld* World, const FVector& FloorCenter, float Radius)
+{
+	if (!World) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AScytheShockwave* W = World->SpawnActor<AScytheShockwave>(AScytheShockwave::StaticClass(), FloorCenter, FRotator::ZeroRotator, SP))
+	{
+		W->Init(FloorCenter, Radius);
+	}
+}
 
 void ScytheGore::SlashFlash(UWorld* World, const FVector& Center, const FVector& Dir, float Size)
 {

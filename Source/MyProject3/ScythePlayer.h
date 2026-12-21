@@ -180,6 +180,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimAtk[3];
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimCharge;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimPower;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimChargeStrike;
+	float DodgeAnimRate = 1.9f;
+	float ParryAnimRate = 2.2f;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimParry;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimHurt;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimDodge;

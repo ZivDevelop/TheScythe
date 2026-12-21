@@ -5,6 +5,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -106,7 +107,155 @@ void AScytheBloodDrop::OnDropHit(UPrimitiveComponent* HitComp, AActor* Other, UP
 	Destroy();
 }
 
+namespace { int32 GSprayDrops = 0; constexpr int32 MaxSprayDrops = 360; }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Spray
+// ---------------------------------------------------------------------------------------------------------------------
+
+AScytheBloodSpray::AScytheBloodSpray()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	ISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Drops"));
+	RootComponent = ISM;
+	ISM->SetMobility(EComponentMobility::Movable);
+	ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ISM->SetCastShadow(false);
+	ISM->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Sphere.Succeeded()) ISM->SetStaticMesh(Sphere.Object);
+	InitialLifeSpan = 4.f;
+}
+
+void AScytheBloodSpray::Init(const FVector& Loc, const FVector& Dir, int32 Count, float Power, float Size)
+{
+	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_BloodFluid.M_BloodFluid"));
+	if (!Mat) Mat = AScytheBloodDrop::GetBloodMaterial();
+	if (Mat) ISM->SetMaterial(0, Mat);
+	const FVector Base = Dir.GetSafeNormal();
+	for (int32 i = 0; i < Count; ++i)
+	{
+		// a cone along the cut, not a ball: the fluid leaves in a fan and arcs down
+		const FVector Spread = FMath::VRand() * 0.42f;
+		FVector V = (Base + Spread + FVector(0.f, 0.f, 0.55f)).GetSafeNormal();
+		V *= FMath::FRandRange(300.f, 1150.f) * Power;
+		FDroplet D;
+		D.Pos = Loc + FMath::VRand() * 6.f;
+		D.Vel = V;
+		D.W = FMath::FRandRange(0.016f, 0.042f) * Size;
+		D.bAlive = true;
+		Drops.Add(D);
+		ISM->AddInstance(FTransform(FRotationMatrix::MakeFromX(V).Rotator(), D.Pos, FVector(D.W * 3.f, D.W * 0.7f, D.W * 0.7f)), false);
+	}
+	Alive = Drops.Num();
+	GSprayDrops += Alive;
+}
+
+void AScytheBloodSpray::EndPlay(const EEndPlayReason::Type Reason)
+{
+	GSprayDrops = FMath::Max(0, GSprayDrops - Alive);
+	Alive = 0;
+	Super::EndPlay(Reason);
+}
+
+void AScytheBloodSpray::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Dt = FMath::Min(Dt, 0.05f);
+	Age += Dt;
+	UWorld* W = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScytheSpray), false, this);
+	TArray<FTransform> T;
+	T.SetNum(Drops.Num());
+	for (int32 i = 0; i < Drops.Num(); ++i)
+	{
+		FDroplet& D = Drops[i];
+		if (!D.bAlive) { T[i] = FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector); continue; }
+		D.Vel.Z -= 1250.f * Dt;
+		D.Vel *= 1.f - 0.25f * Dt;
+		const FVector Next = D.Pos + D.Vel * Dt;
+		FHitResult Hit;
+		if (W->LineTraceSingleByObjectType(Hit, D.Pos, Next, FCollisionObjectQueryParams(ECC_WorldStatic), Params) || Next.Z < 0.f)
+		{
+			const FVector At = Hit.bBlockingHit ? Hit.ImpactPoint : FVector(Next.X, Next.Y, 0.f);
+			AScytheBloodDrop::Splat(W, At + FVector(0.f, 0.f, 30.f), FMath::Max(0.6f, D.W * 16.f), D.Vel);
+			D.bAlive = false;
+			--Alive;
+			--GSprayDrops;
+			T[i] = FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector);
+			continue;
+		}
+		D.Pos = Next;
+		const float Speed = D.Vel.Size();
+		// a streak: long along the flight, thin across, so fast fluid reads as a ribbon
+		T[i] = FTransform(FRotationMatrix::MakeFromX(D.Vel).ToQuat(), D.Pos, FVector(D.W * 0.9f + Speed / 1500.f, D.W * 0.7f, D.W * 0.7f));
+	}
+	ISM->BatchUpdateInstancesTransforms(0, T, true, true, true);
+	if (Alive <= 0 || Age > 3.5f) Destroy();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pool
+// ---------------------------------------------------------------------------------------------------------------------
+
+AScytheBloodPool::AScytheBloodPool()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Decal = CreateDefaultSubobject<UDecalComponent>(TEXT("Pool"));
+	RootComponent = Decal;
+	InitialLifeSpan = 34.f;
+}
+
+void AScytheBloodPool::Init(const FVector& FloorLoc, float Radius)
+{
+	Floor = FloorLoc;
+	TargetRadius = Radius;
+	Spin = FMath::FRandRange(0.f, 360.f);
+	if (UMaterialInterface* M = AScytheBloodDrop::GetSplatMaterial()) Decal->SetDecalMaterial(M);
+	SetActorLocationAndRotation(Floor, FRotator(-90.f, Spin, 0.f));
+	Decal->DecalSize = FVector(30.f, 4.f, 4.f);
+	Decal->SetFadeScreenSize(0.f);
+	Decal->SetFadeOut(26.f, 8.f, false);
+}
+
+void AScytheBloodPool::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Age += Dt;
+	// it spreads fast at first, then creeps
+	const float R = TargetRadius * (1.f - FMath::Pow(1.f - FMath::Clamp(Age / 3.5f, 0.f, 1.f), 2.5f));
+	Decal->DecalSize = FVector(30.f, FMath::Max(4.f, R), FMath::Max(4.f, R * 0.82f));
+}
+
+void AScytheBloodDrop::Pool(UWorld* World, const FVector& Loc, float Radius)
+{
+	if (!World) return;
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScythePool), false);
+	if (!World->LineTraceSingleByObjectType(Hit, Loc + FVector(0, 0, 80), Loc - FVector(0, 0, 400), FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AScytheBloodPool* P = World->SpawnActor<AScytheBloodPool>(AScytheBloodPool::StaticClass(), Hit.ImpactPoint, FRotator::ZeroRotator, SP))
+	{
+		P->Init(Hit.ImpactPoint + FVector(0.f, 0.f, 1.2f), Radius);
+	}
+}
+
 void AScytheBloodDrop::Burst(UWorld* World, const FVector& Loc, const FVector& Dir, int32 Count, float Power, float Size)
+{
+	if (!ScytheSession::Settings.bGore) Count = FMath::Max(1, Count / 4);
+	if (!World) return;
+	Count = FMath::Min(Count * 2, FMath::Max(0, MaxSprayDrops - GSprayDrops));
+	if (Count <= 0) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AScytheBloodSpray* S = World->SpawnActor<AScytheBloodSpray>(AScytheBloodSpray::StaticClass(), Loc, FRotator::ZeroRotator, SP))
+	{
+		S->Init(Loc, Dir, Count, Power, Size);
+	}
+}
+
+void AScytheBloodDrop::BurstPhysics(UWorld* World, const FVector& Loc, const FVector& Dir, int32 Count, float Power, float Size)
 {
 	if (!ScytheSession::Settings.bGore) Count = FMath::Max(1, Count / 4);
 	if (!World) return;

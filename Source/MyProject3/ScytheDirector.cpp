@@ -11,6 +11,8 @@
 #include "ScytheSave.h"
 #include "ScytheStages.h"
 #include "ScytheAudio.h"
+#include "ScytheBlood.h"
+#include "ScytheGore.h"
 #include "Components/AudioComponent.h"
 
 #include "Engine/World.h"
@@ -1505,6 +1507,18 @@ void UScytheDirector::RunCapture()
 						if (FMath::Abs(TT - 0.7f) < 0.05f || FMath::Abs(TT - 2.8f) < 0.05f) P->ScriptDodge = true;
 						if (FMath::Abs(TT - 1.9f) < 0.05f) { P->Blood = P->MaxBlood; P->BotChargeHold = 1.4f; }
 					}
+					if (Name == TEXT("move_blood"))
+					{
+						// blood studio: a spray off a fresh cut, a pool under it, then the charge shockwave
+						const FVector Fwd = P->GetActorForwardVector();
+						const FVector Side = P->GetActorRightVector();
+						const FVector Cut = P->GetActorLocation() + Fwd * 40.f + FVector(0.f, 0.f, 120.f);
+						if (FMath::Abs(TT - 0.5f) < 0.05f) AScytheBloodDrop::Burst(GetWorld(), Cut, Side * 1.2f + Fwd * 0.1f, 40, 0.8f, 1.3f);
+						if (FMath::Abs(TT - 1.3f) < 0.05f) AScytheBloodDrop::Burst(GetWorld(), Cut, -Side * 1.2f + Fwd * 0.1f, 40, 0.9f, 1.3f);
+						if (FMath::Abs(TT - 0.8f) < 0.05f) AScytheBloodDrop::Pool(GetWorld(), P->GetActorLocation() + Side * 190.f + Fwd * 60.f, 120.f);
+						if (FMath::Abs(TT - 2.2f) < 0.05f) ScytheGore::Shockwave(GetWorld(), P->GetActorLocation() + Fwd * 220.f - FVector(0.f, 0.f, 88.f), 640.f);
+						if (FMath::Abs(TT - 2.2f) < 0.05f) { ScytheGore::SlashFlash(GetWorld(), Cut, FVector(0.6f, 0.2f, 0.7f), 520.f); ScytheGore::SlashFlash(GetWorld(), Cut, FVector(-0.6f, 0.2f, 0.6f), 420.f); }
+					}
 					if (Name == TEXT("move_hurt") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.9f) < 0.05f)) P->TakeDamage(500.f, FDamageEvent(), nullptr, nullptr);
 					if (Name == TEXT("move_dodge") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.8f) < 0.05f)) P->ScriptDodge = true;
 					if (Name == TEXT("move_block"))
@@ -1650,7 +1664,7 @@ void UScytheDirector::RunCapture()
 			}
 		}
 		Rec();
-		const float Dur = (Name == TEXT("school") || Name == TEXT("roof")) ? 11.f : Name == TEXT("phase2") ? 14.f : Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : Name == TEXT("move_cancels") ? 4.6f : Name == TEXT("move_hurt") ? 9.f : Name == TEXT("move_dodge") ? 9.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
+		const float Dur = (Name == TEXT("school") || Name == TEXT("roof")) ? 11.f : Name == TEXT("phase2") ? 14.f : Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : Name == TEXT("move_cancels") ? 4.6f : Name == TEXT("move_blood") ? 5.5f : Name == TEXT("move_hurt") ? 9.f : Name == TEXT("move_dodge") ? 9.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
 		if (RecT > Dur) Finish();
 		return;
 	}

@@ -702,7 +702,9 @@ void AScytheArena::Tick(float Dt)
 		{
 			P = FVector(Ref.X + FMath::FRandRange(-1200.f, 1200.f), Ref.Y + FMath::FRandRange(-1200.f, 1200.f), FMath::FRandRange(900.f, 1500.f));
 		}
-		T[i] = FTransform(Slant, P, FVector(0.012f, 0.012f, 0.9f));
+		// streaks close to the lens read as fat dark rods: hide them inside 6 m of the camera
+		const bool bNear = FVector::DistSquared(P, Ref) < 600.f * 600.f;
+		T[i] = FTransform(Slant, P, bNear ? FVector(0.f) : FVector(0.012f, 0.012f, 0.9f));
 	}
 	RainISM->BatchUpdateInstancesTransforms(0, T, true, true, true);
 }
@@ -736,7 +738,7 @@ void AScytheArena::Rubble(UWorld* World, const FVector& FloorLoc, int32 Count, f
 		if (UMaterialInstanceDynamic* M = Tint(FMath::FRandRange(0.8f, 1.5f))) C->SetMaterial(0, M);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
-		A->SetLifeSpan(FMath::FRandRange(3.2f, 4.4f));
+		A->SetLifeSpan(FMath::FRandRange(1.6f, 2.4f));
 	}
 	// flying chunks (real physics)
 	for (int32 i = 0; i < Count; ++i)
@@ -759,7 +761,7 @@ void AScytheArena::Rubble(UWorld* World, const FVector& FloorLoc, int32 Count, f
 		C->SetCastShadow(false);
 		C->AddImpulse(Dir * Power * FMath::FRandRange(0.4f, 1.f) * 60.f + FVector(0, 0, Power * FMath::FRandRange(0.8f, 1.6f) * 60.f), NAME_None, true);
 		C->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f)), NAME_None, true);
-		A->SetLifeSpan(FMath::FRandRange(2.4f, 3.8f));
+		A->SetLifeSpan(FMath::FRandRange(1.5f, 2.4f));
 	}
 }
 
