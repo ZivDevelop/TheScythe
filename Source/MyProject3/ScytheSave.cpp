@@ -7,13 +7,19 @@ namespace
 {
 	const TCHAR* SlotName = TEXT("ScytheSave");
 	UScytheSave* GCache = nullptr;
+	// Filming (-ScytheCapture) and the scripted smoke test never read or write the player's real save.
+	bool IsIsolated()
+	{
+		static const bool b = FString(FCommandLine::Get()).Contains(TEXT("-ScytheCapture=")) || FString(FCommandLine::Get()).Contains(TEXT("-ScytheAutoTest"));
+		return b;
+	}
 }
 
 UScytheSave* UScytheSave::Get()
 {
 	if (GCache && IsValid(GCache)) return GCache;
 
-	USaveGame* Loaded = UGameplayStatics::DoesSaveGameExist(SlotName, 0) ? UGameplayStatics::LoadGameFromSlot(SlotName, 0) : nullptr;
+	USaveGame* Loaded = (!IsIsolated() && UGameplayStatics::DoesSaveGameExist(SlotName, 0)) ? UGameplayStatics::LoadGameFromSlot(SlotName, 0) : nullptr;
 	GCache = Cast<UScytheSave>(Loaded);
 	if (!GCache)
 	{
@@ -25,6 +31,7 @@ UScytheSave* UScytheSave::Get()
 
 void UScytheSave::Flush()
 {
+	if (IsIsolated()) return;
 	if (UScytheSave* S = Get())
 	{
 		UGameplayStatics::SaveGameToSlot(S, SlotName, 0);

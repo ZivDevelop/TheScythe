@@ -188,7 +188,8 @@ void AScytheHUD::DrawHUD()
 	if (P && D->IsRunFlow())
 	{
 		const float LowHp = FMath::Clamp(1.f - (P->Health / FMath::Max(P->MaxHealth, 1.f)) * 2.f, 0.f, 1.f);
-		// night rain: screen-space streaks (world geometry would be eaten by the ink outline pass)
+		// night rain: screen-space streaks (world geometry would be eaten by the ink outline pass); indoors (the school) it stays dry
+		if (ScytheStages::Get(D->StageIndex).Layout != 1)
 		{
 			const float Sw = Canvas->SizeX, Sh = Canvas->SizeY;
 			for (int32 i = 0; i < 130; ++i)
@@ -736,11 +737,11 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	}
 
 	// ---- right: rank letter + combo, nothing else ----
-	const float RX = W - 110.f * Res;
-	const float RY = H * 0.4f;
+	const float RX = W - 62.f * Res;
+	const float RY = H * 0.2f;
 	const float Shake = P->GetRankIndex() >= 4 ? FMath::Sin(T * 40.f) * 2.f : 0.f;
-	Txt(P->GetRankName(), RX + Shake, RY, FLinearColor(1.f, 0.82f, 0.25f, 1.f), 3.4f, true, Big);
-	Bar(RX - 40.f * Res, RY + 62.f * Res, 80.f * Res, 5.f * Res, P->GetRankProgress(), FLinearColor(1.f, 0.82f, 0.25f, 1.f), Ink);
+	Txt(P->GetRankName(), RX + Shake, RY, FLinearColor(1.f, 0.82f, 0.25f, 0.9f), 2.0f, true, Big);
+	Bar(RX - 30.f * Res, RY + 38.f * Res, 60.f * Res, 5.f * Res, P->GetRankProgress(), FLinearColor(1.f, 0.82f, 0.25f, 1.f), Ink);
 	if (P->Combo > 1)
 	{
 		Txt(FString::Printf(TEXT("%d HITS"), P->Combo), RX, RY + 78.f * Res, Bone, 1.0f, true, Big);
@@ -764,7 +765,8 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	Txt(TimeStr, W - Pad - TextSize(TimeStr, 0.9f, false).X, 24.f * Res + RowH, FLinearColor(0.85f, 0.85f, 0.9f, 0.7f), 0.9f, false);
 
 	// controls hint: one quiet line, first seconds of a run only
-	if (D->StageIndex == 0 && D->RunTime < 14.f)
+	static const bool bFilming = FParse::Param(FCommandLine::Get(), TEXT("ScytheCaptureClean")) || FString(FCommandLine::Get()).Contains(TEXT("-ScytheCapture="));
+	if (!bFilming && D->StageIndex == 0 && D->RunTime < 14.f)
 	{
 		const float A = FMath::Clamp((14.f - D->RunTime) / 3.f, 0.f, 1.f);
 		Txt(bUsingPad ? TEXT("L-STICK move   X attack   A dodge   R1 parry (hold: block)   R-STICK click lock-on   L2 charge   Y form   B heal") : TEXT("WASD move   LMB attack   SPACE dodge   F parry (hold: block)   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
