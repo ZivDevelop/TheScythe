@@ -480,28 +480,38 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 
 	// ---------- ground dressing: sidewalks, lane marks, puddles, grates
 	UInstancedStaticMeshComponent* Curb = Batch(TEXT("Cube"), Concrete, false);
+	// floor marks are flat-coloured (no texture) and rounded (cylinders read as stains, cubes as slabs); every layer sits at its own height so far-away tops never z-fight
+	GSurfOverride = TEXT("flat");
 	UInstancedStaticMeshComponent* Marks = Batch(TEXT("Cube"), FLinearColor(0.34f, 0.26f, 0.06f), false);
-	UInstancedStaticMeshComponent* Grime = Batch(TEXT("Cube"), FLinearColor(0.012f, 0.012f, 0.016f), false);
+	UInstancedStaticMeshComponent* Grime = Batch(TEXT("Cylinder"), FLinearColor(0.02f, 0.02f, 0.026f), false);
+	GSurfOverride = NAME_None;
 	for (int32 s = -1; s <= 1; s += 2)
 	{
 		Inst(Curb, FVector(0, s * (Hf - 150.f), 9.f), FVector(Hf, 150.f, 9.f));
 		Inst(Curb, FVector(0, s * (Hf - 296.f), 5.f), FVector(Hf, 6.f, 5.f));
 	}
-	for (int32 i = -8; i <= 8; ++i) Inst(Marks, FVector(i * 210.f, 0, 1.f), FVector(70.f, 7.f, 0.6f));
-	for (int32 i = 0; i < 26; ++i)
+	for (int32 i = -8; i <= 8; ++i) Inst(Marks, FVector(i * 210.f, 0, 1.5f), FVector(70.f, 7.f, 0.5f));
+	for (int32 i = 0; i < 16; ++i)
 	{
-		Inst(Grime, FVector(R.FRandRange(-Hf, Hf) * 0.95f, R.FRandRange(-Hf, Hf) * 0.95f, 0.8f), FVector(R.FRandRange(90.f, 260.f), R.FRandRange(60.f, 150.f), 0.4f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+		// each stain is a cluster of three overlapping ellipses, so the outline is irregular instead of a rectangle
+		const FVector C(R.FRandRange(-Hf, Hf) * 0.95f, R.FRandRange(-Hf, Hf) * 0.95f, 0.5f);
+		for (int32 k = 0; k < 3; ++k)
+			Inst(Grime, C + FVector(R.FRandRange(-90.f, 90.f), R.FRandRange(-70.f, 70.f), 0.f), FVector(R.FRandRange(50.f, 150.f), R.FRandRange(35.f, 100.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
 	}
 	// puddles: dark teal sheen that catches the neon
-	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cube"), FLinearColor(0.03f, 0.1f, 0.14f), true);
+	GSurfOverride = TEXT("flat"); // plain dark water (the glow material showed as a grey checker on these flat ellipses)
+	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cylinder"), FLinearColor(0.012f, 0.04f, 0.06f), false);
+	GSurfOverride = NAME_None;
 	for (int32 i = 0; i < 12; ++i)
 	{
-		Inst(Pud, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 1.4f), FVector(R.FRandRange(110.f, 260.f), R.FRandRange(70.f, 170.f), 0.3f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+		const FVector C(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 2.5f);
+		for (int32 k = 0; k < 2; ++k)
+			Inst(Pud, C + FVector(R.FRandRange(-70.f, 70.f), R.FRandRange(-50.f, 50.f), k * 0.7f), FVector(R.FRandRange(70.f, 190.f), R.FRandRange(45.f, 120.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
 	}
 	// neon reflections smeared across the wet road
-	Part(TEXT("Cube"), FVector(-600.f, Hf - 420.f, 1.8f), FVector(34.f, 380.f, 0.3f), FRotator::ZeroRotator, Magenta * 0.55f, false, true);
-	Part(TEXT("Cube"), FVector(520.f, -Hf + 420.f, 1.8f), FVector(30.f, 340.f, 0.3f), FRotator::ZeroRotator, Cyan * 0.5f, false, true);
-	Part(TEXT("Cube"), FVector(-Hf + 380.f, 120.f, 1.8f), FVector(300.f, 40.f, 0.3f), FRotator::ZeroRotator, Red * 0.55f, false, true);
+	Part(TEXT("Cylinder"), FVector(-600.f, Hf - 420.f, 3.5f), FVector(34.f, 380.f, 0.5f), FRotator::ZeroRotator, Magenta * 0.55f, false, true);
+	Part(TEXT("Cylinder"), FVector(520.f, -Hf + 420.f, 3.5f), FVector(30.f, 340.f, 0.5f), FRotator::ZeroRotator, Cyan * 0.5f, false, true);
+	Part(TEXT("Cylinder"), FVector(-Hf + 380.f, 120.f, 3.5f), FVector(300.f, 40.f, 0.5f), FRotator::ZeroRotator, Red * 0.55f, false, true);
 
 	// ---------- the two tall brick buildings
 	UInstancedStaticMeshComponent* WinDark = Batch(TEXT("Cube"), FLinearColor(0.012f, 0.02f, 0.035f), false);
@@ -945,8 +955,10 @@ void AScytheArena::BuildSchool(const FScytheStageDef& Def)
 	for (int32 i = -6; i <= 5; ++i)
 		for (int32 j = -6; j <= 5; ++j)
 			Inst(((i + j) & 1) ? TA : TB, FVector(i * T + T * 0.5f, j * T + T * 0.5f, 1.f), FVector(T * 0.5f - 1.f, T * 0.5f - 1.f, 1.f));
-	UInstancedStaticMeshComponent* Drag = Batch(TEXT("Cube"), FLinearColor(0.2f, 0.005f, 0.01f), false);
-	for (int32 i = 0; i < 9; ++i) Inst(Drag, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 2.f), FVector(R.FRandRange(150.f, 420.f), R.FRandRange(14.f, 30.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	GSurfOverride = TEXT("flat");
+	UInstancedStaticMeshComponent* Drag = Batch(TEXT("Cylinder"), FLinearColor(0.2f, 0.005f, 0.01f), false);
+	GSurfOverride = NAME_None;
+	for (int32 i = 0; i < 9; ++i) Inst(Drag, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 3.f), FVector(R.FRandRange(150.f, 420.f), R.FRandRange(14.f, 30.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
 
 	// north wall: tall windows, moon beams slanting across the floor
 	UInstancedStaticMeshComponent* Frame = Batch(TEXT("Cube"), Plaster * 0.6f, false);
@@ -1059,8 +1071,15 @@ void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
 	const FLinearColor Red(1.f, 0.05f, 0.08f), Amber(1.f, 0.55f, 0.14f), Cyan(0.1f, 0.8f, 1.f);
 
 	// gravel patches and painted marks on the tar
-	UInstancedStaticMeshComponent* Patch = Batch(TEXT("Cube"), FLinearColor(0.07f, 0.07f, 0.08f), false);
-	for (int32 i = 0; i < 40; ++i) Inst(Patch, FVector(R.FRandRange(-Hf, Hf) * 0.95f, R.FRandRange(-Hf, Hf) * 0.95f, 1.f), FVector(R.FRandRange(60.f, 220.f), R.FRandRange(60.f, 220.f), 0.6f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	GSurfOverride = TEXT("flat");
+	UInstancedStaticMeshComponent* Patch = Batch(TEXT("Cylinder"), FLinearColor(0.05f, 0.05f, 0.06f), false);
+	GSurfOverride = NAME_None;
+	for (int32 i = 0; i < 18; ++i)
+	{
+		const FVector C(R.FRandRange(-Hf, Hf) * 0.95f, R.FRandRange(-Hf, Hf) * 0.95f, 0.5f);
+		for (int32 k = 0; k < 3; ++k)
+			Inst(Patch, C + FVector(R.FRandRange(-80.f, 80.f), R.FRandRange(-80.f, 80.f), 0.f), FVector(R.FRandRange(45.f, 140.f), R.FRandRange(40.f, 120.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	}
 	UInstancedStaticMeshComponent* Paint = Batch(TEXT("Cube"), FLinearColor(0.3f, 0.26f, 0.05f), false);
 	for (int32 i = 0; i < 4; ++i) // helipad ring and cross
 	{
@@ -1148,8 +1167,15 @@ void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
 	UInstancedStaticMeshComponent* Cloth = Batch(TEXT("Cube"), FLinearColor(0.2f, 0.04f, 0.05f), false);
 	Seg(Leg, FVector(-1400.f, 500.f, 210.f), FVector(-400.f, 700.f, 210.f), 2.f);
 	for (int32 i = 0; i < 6; ++i) Inst(Cloth, FVector(-1300.f + i * 160.f, 520.f + i * 30.f, 170.f), FVector(4.f, 28.f, 34.f), FRotator(0.f, 11.f, R.FRandRange(-6.f, 6.f)));
-	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cube"), FLinearColor(0.04f, 0.09f, 0.14f), true);
-	for (int32 i = 0; i < 9; ++i) Inst(Pud, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 1.5f), FVector(R.FRandRange(100.f, 240.f), R.FRandRange(70.f, 160.f), 0.3f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	GSurfOverride = TEXT("flat");
+	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cylinder"), FLinearColor(0.012f, 0.035f, 0.055f), false);
+	GSurfOverride = NAME_None;
+	for (int32 i = 0; i < 9; ++i)
+	{
+		const FVector C(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 3.f);
+		for (int32 k = 0; k < 2; ++k)
+			Inst(Pud, C + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-50.f, 50.f), k * 0.7f), FVector(R.FRandRange(70.f, 170.f), R.FRandRange(45.f, 110.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	}
 
 	// real roof clutter: generators, gas tanks, electrical boxes, crates, a ladder, jersey barriers along the parapet
 	{
