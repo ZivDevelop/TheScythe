@@ -1650,10 +1650,10 @@ void UScytheDirector::RunCapture()
 				const FVector BL = Boss->GetActorLocation();
 				FVector Dir = P->GetActorLocation() - BL; Dir.Z = 0.f;
 				Dir = Dir.GetSafeNormal();
-				const FVector NL = BL + Dir * 560.f;
+				const FVector NL = BL + Dir * 780.f;
 				PlacePlayer(FVector(NL.X, NL.Y, P->GetActorLocation().Z), (-Dir).Rotation().Yaw);
-				P->CaptureArm = 680.f;
-				P->CapturePitch = -17.f;
+				P->CaptureArm = 1500.f;
+				P->CapturePitch = -24.f;
 			}
 		}
 		if (Name == TEXT("phase2"))

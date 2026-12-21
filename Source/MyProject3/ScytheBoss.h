@@ -94,6 +94,7 @@ public:
 	virtual bool IsPoiseBroken() const override { return State == EBossState::Broken; }
 	virtual float GetPoiseRatio() const override { return MaxPoise > 0.f ? FMath::Clamp(Poise / MaxPoise, 0.f, 1.f) : 0.f; }
 	virtual bool IsBoss() const override { return true; }
+	virtual float GetFramingHeight() const override { return FitHeight * RageScale; }
 	virtual FString GetFoeName() const override;
 	virtual float GetIncomingDamageMultiplier() const override;
 
@@ -210,6 +211,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RageMat;
 	bool bRaged = false;
 	float RageScale = 1.f;
+	float ReachScale = 1.f;   // giant devils: every reach, range and offset in the move tables scales with the body
+	float FitHeight = 360.f;  // body height in uu at normal size (phase 2 grows it by RageScale)
+	float LightGain = 1.f;    // point-light intensity follows the square of the scale
 
 	// procedural animation state
 	float ArmPitchL = 0.f;

@@ -555,8 +555,8 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 			Inst(Pipes, FVector(X, Wy - s * 26.f, 950.f), FVector(11.f, 11.f, 960.f));
 			Inst(Pipes, FVector(X, Wy - s * 26.f, 420.f + R.FRandRange(0.f, 900.f)), FVector(16.f, 16.f, 6.f));
 		}
-		Inst(Pipes, FVector(0, Wy - s * 40.f, 610.f), FVector(15.f, 15.f, Hf), FRotator(0.f, 0.f, 90.f)); // horizontal along X
-		Inst(Pipes, FVector(0, Wy - s * 58.f, 640.f), FVector(8.f, 8.f, Hf), FRotator(0.f, 0.f, 90.f));
+		Inst(Pipes, FVector(0, Wy - s * 40.f, 1180.f), FVector(15.f, 15.f, Hf), FRotator(0.f, 0.f, 90.f)); // horizontal along X
+		Inst(Pipes, FVector(0, Wy - s * 58.f, 1215.f), FVector(8.f, 8.f, Hf), FRotator(0.f, 0.f, 90.f));
 	}
 	// AC units and vents high on the walls
 	for (int32 i = 0; i < 7; ++i)

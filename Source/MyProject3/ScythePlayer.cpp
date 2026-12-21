@@ -315,7 +315,7 @@ void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge,
 		if (!E || E->IsDead()) continue;
 		const float D = FVector::Dist2D(E->GetActorLocation(), Loc);
 		if (D < NearestD) { NearestD = D; Nearest = E; }
-		if (E->IsTelegraphing() && E->GetWindupProgress() > 0.6f && D < (E->IsBoss() ? 700.f : 340.f)) Threat = E;
+		if (E->IsTelegraphing() && E->GetWindupProgress() > 0.6f && D < (E->IsBoss() ? E->GetBodyRadius() * 7.5f : 340.f)) Threat = E;
 	}
 	if (!Nearest) return;
 
@@ -355,7 +355,7 @@ void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge,
 
 	if (!bBotCanAttack) return; // demo policy: stand and let them come
 
-	const float Reach = Nearest->IsBoss() ? 330.f : 210.f;
+	const float Reach = Nearest->IsBoss() ? 240.f + Nearest->GetBodyRadius() : 210.f;
 	if (NearestD > Reach)
 	{
 		Move = Dir;
@@ -416,11 +416,13 @@ void AScythePlayer::UpdateLockOn(float Dt)
 		return;
 	}
 	// frame big devils: pull the camera back (and a bit up) while locked onto a boss
-	const float WantArm = T->IsBoss() ? 720.f : 430.f;
+	// the taller the devil, the farther back (and higher) the camera sits: 720 for a 360 uu body, about 1500 for the 900 uu giant
+	const float BossT = T->IsBoss() ? FMath::Clamp((T->GetFramingHeight() - 360.f) / 540.f, 0.f, 1.f) : 0.f;
+	const float WantArm = T->IsBoss() ? FMath::Lerp(720.f, 1500.f, BossT) : 430.f;
 	ArmDesired = FMath::FInterpTo(ArmDesired, WantArm, Dt, 2.5f);
 	const FVector Aim = T->GetActorLocation() + FVector(0.f, 0.f, 60.f) - (GetActorLocation() + FVector(0.f, 0.f, 60.f));
 	FRotator Want = Aim.Rotation();
-	Want.Pitch = FMath::Clamp(Want.Pitch - (T->IsBoss() ? 15.f : 6.f), -35.f, 15.f); // bosses: camera higher so the hero never hides them
+	Want.Pitch = FMath::Clamp(Want.Pitch - (T->IsBoss() ? FMath::Lerp(15.f, 24.f, BossT) : 6.f), -38.f, 15.f); // bosses: camera higher so the hero never hides them
 	Want.Roll = 0.f;
 	PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, Dt, 7.f));
 }
@@ -960,7 +962,8 @@ void AScythePlayer::DoAttackSweep()
 		if (bRiposte) RiposteFlash = 1.f;
 
 		const FVector Knock = (To / FMath::Max(D, 1.f)) * (bFinisher ? 1100.f : 520.f);
-		const FVector Chest = E->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+		// hits on a giant land where the hero actually strikes: on the body surface nearest to the hero, at hero height
+		const FVector Chest = E->IsBoss() ? FVector(Loc.X, Loc.Y, Loc.Z + 30.f) + (To / FMath::Max(D, 1.f)) * FMath::Max(D - E->GetBodyRadius(), 40.f) : E->GetActorLocation() + FVector(0.f, 0.f, 30.f);
 		const bool bKilled = E->ReceiveHit(Dmg, Knock, bFinisher, this);
 		++HitCount;
 

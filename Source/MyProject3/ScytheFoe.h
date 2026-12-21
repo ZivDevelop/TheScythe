@@ -23,6 +23,7 @@ public:
 	virtual bool IsPoiseBroken() const { return false; }
 	virtual float GetPoiseRatio() const { return 0.f; }
 	virtual bool IsBoss() const { return false; }
+	virtual float GetFramingHeight() const { return 360.f; } // how tall the camera should assume this foe is (bosses override)
 	virtual FString GetFoeName() const { return FString(); }
 	// Applied by the player before ReceiveHit (riposte on a broken boss, punish during recovery).
 	virtual float GetIncomingDamageMultiplier() const { return 1.f; }

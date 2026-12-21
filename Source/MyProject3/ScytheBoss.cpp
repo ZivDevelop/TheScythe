@@ -75,19 +75,28 @@ void AScytheBoss::Configure(int32 InBossId)
 	static const float Dmg[5]     = { 900.f, 1100.f, 1200.f, 800.f, 1500.f };
 	static const float Spd[5]     = { 420.f, 380.f, 340.f, 620.f, 450.f };
 	static const float Sz[5]      = { 1.9f, 1.6f, 2.1f, 1.5f, 2.4f };
+	// The Leech Queen is a giant: 650 uu in phase 1 (3.7x the hero) and about 900 uu once enraged (5x).
+	ReachScale = (BossId == 1) ? 1.8f : 1.f;
+	FitHeight = 360.f * ReachScale;
+	LightGain = ReachScale * ReachScale;
 	static const float PoiseMax[5] = { 100.f, 80.f, 140.f, 70.f, 120.f };
 
 	MaxHealth = Hp[BossId] * ScytheSession::EnemyHp();
 	Health = MaxHealth;
 	BaseDamage = Dmg[BossId] * ScytheSession::EnemyDamage();
 	MoveSpeed = Spd[BossId] * (ScytheSession::bFrenzy ? 1.25f : 1.f);
-	Size = Sz[BossId];
+	Size = Sz[BossId] * ReachScale;
+	if (ReachScale > 1.f) MoveSpeed *= 1.4f; // long legs, longer stride
 	MaxPoise = PoiseMax[BossId];
 	Poise = MaxPoise;
 	PhaseCount = (BossId == 4) ? 3 : 2;
 
 	GetCapsuleComponent()->SetCapsuleSize(58.f * Size, 90.f * Size);
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+	EyeLight->SetAttenuationRadius(900.f * (1.f + (ReachScale - 1.f) * 0.4f));
+	FillLight->SetRelativeLocation(FVector(260.f, 0.f, 320.f) * ReachScale);
+	FillLight->SetAttenuationRadius(1100.f * (1.f + (ReachScale - 1.f) * 0.5f));
+	FillLight->SetIntensity(5000.f * LightGain);
 
 	// ---- move tables ----
 	// Name, Shape, Windup, Active, Recover, Range, DamageMul, MinDist, MaxDist, MinPhase, Weight, Tracks, Count, Spread
@@ -142,6 +151,10 @@ void AScytheBoss::Configure(int32 InBossId)
 	{
 		M.Windup *= Tele;
 		M.Recover *= FMath::Sqrt(Tele);
+		// giants: reaches and distances grow with the body (but nothing is asked of an arena that is only 3600 uu wide)
+		M.Range *= ReachScale;
+		M.MinDist *= ReachScale;
+		M.MaxDist = FMath::Min(M.MaxDist * ReachScale, 3300.f);
 	}
 
 	BuildVisuals();
@@ -412,7 +425,7 @@ void AScytheBoss::BeginActive()
 	case BossShape::Orbs:
 	{
 		UWorld* W = GetWorld();
-		const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 120.f * Size) + LockedDir * 90.f;
+		const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 120.f * Size) + LockedDir * 90.f * ReachScale;
 		const bool bRing = Current.Spread >= 359.f;
 		const float Base = LockedDir.Rotation().Yaw;
 		for (int32 i = 0; i < Current.Count; ++i)
@@ -516,7 +529,7 @@ void AScytheBoss::Tick(float Dt)
 			switch (Current.Shape)
 			{
 			case BossShape::Cleave: AScytheArena::Marker(GetWorld(), Floor, LockedDir.Rotation().Yaw, Current.Range, Current.Range * 0.9f, Life, false); break;
-			case BossShape::Slam:   AScytheArena::Marker(GetWorld(), Floor + LockedDir * 220.f, 0.f, Current.Range, 0.f, Life, true); break;
+			case BossShape::Slam:   AScytheArena::Marker(GetWorld(), Floor + LockedDir * 220.f * ReachScale, 0.f, Current.Range, 0.f, Life, true); break;
 			case BossShape::Sweep:  AScytheArena::Marker(GetWorld(), Floor, 0.f, Current.Range, 0.f, Life, true); break;
 			case BossShape::Lunge:  AScytheArena::Marker(GetWorld(), Floor, LockedDir.Rotation().Yaw, Current.Range, 2.f * 60.f * Size + 80.f, Life, false); break;
 			case BossShape::Leap:   AScytheArena::Marker(GetWorld(), FVector(LockedPos.X, LockedPos.Y, FloorZ), 0.f, Current.Range, 0.f, Life, true); break;
@@ -529,7 +542,7 @@ void AScytheBoss::Tick(float Dt)
 				for (int32 i = 0; i < N; ++i)
 				{
 					const float Ang = (360.f / N) * i + FMath::FRandRange(-20.f, 20.f);
-					const FVector Spot = Around + FRotator(0.f, Ang, 0.f).Vector() * FMath::FRandRange(380.f, 620.f);
+					const FVector Spot = Around + FRotator(0.f, Ang, 0.f).Vector() * FMath::FRandRange(380.f, 620.f) * FMath::Min(ReachScale, 1.4f);
 					CallSpots.Add(FVector(Spot.X, Spot.Y, FloorZ));
 					AScytheArena::Marker(GetWorld(), CallSpots.Last(), 0.f, Current.Range, 0.f, Life, true);
 				}
@@ -591,10 +604,10 @@ void AScytheBoss::Tick(float Dt)
 			if (!bHitDone && StateTime > 0.06f)
 			{
 				bHitDone = true;
-				ApplyHit(Current.Range, 360.f, Loc + LockedDir * 220.f, LockedDir, Current.DamageMul);
-				AScytheBloodDrop::Burst(GetWorld(), Loc + LockedDir * 220.f, FVector::UpVector, 16, 1.2f, 1.2f);
-				AScytheArena::Rubble(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f, 9, Current.Range, 10.f);
-				AScytheArena::Crack(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f, Current.Range * 0.8f, 6.f);
+				ApplyHit(Current.Range, 360.f, Loc + LockedDir * 220.f * ReachScale, LockedDir, Current.DamageMul);
+				AScytheBloodDrop::Burst(GetWorld(), Loc + LockedDir * 220.f * ReachScale, FVector::UpVector, 16, 1.2f, 1.2f);
+				AScytheArena::Rubble(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f * ReachScale, 9, Current.Range, 10.f);
+				AScytheArena::Crack(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f * ReachScale, Current.Range * 0.8f, 6.f);
 			}
 			break;
 		case BossShape::Burrow:
@@ -812,11 +825,11 @@ bool AScytheBoss::LoadSkeletalVisuals()
 	if (!QRun) QRun = QWalk;
 	if (!QIdle) return false;
 
-	// fit: 285 uu tall, feet on the floor
+	// fit: FitHeight uu tall (650 for the giant), feet on the floor
 	const FBoxSphereBounds B = M->GetBounds();
 	const float H = static_cast<float>(B.BoxExtent.Z) * 2.f;
 	if (H < 1.f) return false;
-	const float S = 360.f / H;
+	const float S = FitHeight / H;
 	const float FeetZ = static_cast<float>(B.Origin.Z - B.BoxExtent.Z);
 	Body->SetRelativeScale3D(FVector(S));
 	Body->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FeetZ * S));
@@ -825,7 +838,7 @@ bool AScytheBoss::LoadSkeletalVisuals()
 	RageMat = LoadObject<UMaterialInterface>(nullptr, *(Dir + TEXT("M_LeechQueenRage.M_LeechQueenRage")));
 	Body->SetVisibility(true);
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	EyeLight->SetRelativeLocation(FVector(70.f, 0.f, 70.f));
+	EyeLight->SetRelativeLocation(FVector(70.f, 0.f, 70.f) * ReachScale);
 	bSkeletal = true;
 	PlayQ(QIdle, 1.f, true, true);
 	return true;
@@ -938,7 +951,7 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 		AScytheArena::Crack(GetWorld(), Floor, 520.f, 10.f);
 		AScytheBloodDrop::Burst(GetWorld(), Floor + FVector(0, 0, 160.f), FVector::UpVector, 40, 1.8f, 1.5f);
 		FlashGlow = 1.f;
-		ScytheGore::Shockwave(GetWorld(), Floor + FVector(0, 0, 4.f), 900.f);
+		ScytheGore::Shockwave(GetWorld(), Floor + FVector(0, 0, 4.f), 900.f * ReachScale);
 	}
 	if (State == EBossState::PhaseChange)
 	{
@@ -947,12 +960,18 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f + Shake * 0.5f, 0.f));
 	}
 	else GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-	const float WantScale = bRaged ? 1.18f : 1.f;
+	const float WantScale = bRaged ? (ReachScale > 1.f ? 1.38f : 1.18f) : 1.f; // giant: 650 -> about 900 uu, 5x the hero
 	RageScale = FMath::FInterpTo(RageScale, WantScale, Dt, 2.f);
 	GetMesh()->SetRelativeScale3D(MeshBaseScale * RageScale);
+	if (ReachScale > 1.f)
+	{
+		// the hit body grows with the mesh (radius only: the half height keeps the feet where the mesh expects them)
+		const float WantR = 58.f * Size * RageScale;
+		if (FMath::Abs(GetCapsuleComponent()->GetUnscaledCapsuleRadius() - WantR) > 2.f) GetCapsuleComponent()->SetCapsuleRadius(WantR);
+	}
 
 	SinkAmt = Sink;
-	GetMesh()->SetRelativeLocation(MeshBaseLoc - FVector(0.f, 0.f, SinkAmt * 330.f));
+	GetMesh()->SetRelativeLocation(MeshBaseLoc - FVector(0.f, 0.f, SinkAmt * 330.f * ReachScale * RageScale));
 	// the whole body pulses when hit or telegraphing
 	const float Pulse = 1.f + FlashGlow * 0.03f;
 	const float Base = GetMesh()->GetRelativeScale3D().X;
@@ -963,5 +982,5 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 	if (State == EBossState::Windup) Glow += 6000.f * GetWindupProgress();
 	if (State == EBossState::Broken) Glow = 900.f;
 	if (bUnderground) Glow = 0.f;
-	if (State != EBossState::Dead) EyeLight->SetIntensity(Glow);
+	if (State != EBossState::Dead) EyeLight->SetIntensity(Glow * LightGain);
 }
