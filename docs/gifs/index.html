@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Scythe: mechanics reel</title>
+<meta name="claude:search" content="A gallery of short looping clips recorded from an in-development action game, one clip per mechanic, with notes on what each shows and what is still missing. Anime-style arena fighter prototype; clips are captured from the real game, not mockups. Also known as a game devlog or mechanics reel.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14131c; color: #e9e6f2; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: #a9a3c2; margin: 0 0 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 22px; }
+  figure { margin: 0; background: #1e1c2b; border: 1px solid #2f2b45; border-radius: 10px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; background: #000; }
+  figcaption { padding: 12px 16px 16px; }
+  figcaption b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .note { color: #b9b3d2; font-size: 14px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #3a2a55; color: #d9c8ff; margin-bottom: 6px; }
+  .todo { background: #2a1d24; border: 1px solid #5a2a3a; border-radius: 10px; padding: 14px 18px; margin: 28px 0 0; }
+  .todo h2 { margin: 0 0 6px; font-size: 17px; }
+  .todo ul { margin: 6px 0 0 18px; padding: 0; color: #d9c4cc; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The Scythe: mechanics reel</h1>
+  <p class="sub">Every clip is recorded from the running game (Unreal 5.9), not mocked up. Original devils, Leech Queen boss, Rain Alley, parry and block, and the new run loop.</p>
+  <div class="grid">
+    <figure>
+      <img src="combo.gif" alt="Swing and combo" loading="lazy">
+      <figcaption>
+        <span class="tag">MECHANIC</span>
+        <b>Swing and combo</b>
+        <div class="note">Left mouse. Three-hit combo chain with hit-stop, slash trail and blood decals. Recorded by the bot player in the new Rain Alley.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="charge.gif" alt="Charge attack" loading="lazy">
+      <figcaption>
+        <span class="tag">MECHANIC</span>
+        <b>Charge attack</b>
+        <div class="note">Hold the attack key: the hero winds up, releases a wide heavy slash.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="dodge.gif" alt="Dodge" loading="lazy">
+      <figcaption>
+        <span class="tag">MECHANIC</span>
+        <b>Dodge</b>
+        <div class="note">Space. Quick dash with invulnerability frames; the bot dodges telegraphed enemy attacks.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="parry.gif" alt="Parry" loading="lazy">
+      <figcaption>
+        <span class="tag">MECHANIC</span>
+        <b>Parry</b>
+        <div class="note">Tap F just before a hit lands: perfect parry deflects the attack and opens the foe for a counter.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="block.gif" alt="Block" loading="lazy">
+      <figcaption>
+        <span class="tag">MECHANIC</span>
+        <b>Block</b>
+        <div class="note">Hold F after the parry window to guard: hits take 15% damage (35% from bosses).</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="move_parry.gif" alt="Parry animation" loading="lazy">
+      <figcaption>
+        <span class="tag">ANIMATION</span>
+        <b>Parry animation</b>
+        <div class="note">The hand-authored parry clip, normal speed then slow motion.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="move_block.gif" alt="Block animation" loading="lazy">
+      <figcaption>
+        <span class="tag">ANIMATION</span>
+        <b>Block animation</b>
+        <div class="note">Guard enter, hold loop and recoil on two blocked hits.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="fight.gif" alt="Hit effects and enemies" loading="lazy">
+      <figcaption>
+        <span class="tag">COMBAT</span>
+        <b>Hit effects and enemies</b>
+        <div class="note">A wave of purple stitch-mouth devils in the neon alley: dismemberment, blood decals, damage numbers, style rank.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="devils.gif" alt="Devil roster" loading="lazy">
+      <figcaption>
+        <span class="tag">ENEMIES</span>
+        <b>Devil roster</b>
+        <div class="note">Original devils built in Blender from CC0 bases: Stitch Mouth, Hook Crawler, Bell Brute. Idle, run, punch and hit clips cycle.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="boss.gif" alt="Boss: Leech Queen" loading="lazy">
+      <figcaption>
+        <span class="tag">BOSS</span>
+        <b>Boss: Leech Queen</b>
+        <div class="note">Skeletal boss with a burrow ambush (sinks, tracked shadow, erupts), ground cracks and flying rubble, plus claw, pounce and blood moves. Boss bar and title card.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="doors.gif" alt="Run loop: blessing and door choice" loading="lazy">
+      <figcaption>
+        <span class="tag">PROGRESSION</span>
+        <b>Run loop: blessing and door choice</b>
+        <div class="note">After a wave: pick a blessing card, then one of two doors (Ash standard, Teeth ambush with bounty, Candles heal and smaller wave).</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="menu.gif" alt="Main menu" loading="lazy">
+      <figcaption>
+        <span class="tag">MENU</span>
+        <b>Main menu</b>
+        <div class="note">Title screen with the new look.</div>
+      </figcaption>
+    </figure>
+  </div>
+  <section class="todo">
+    <h2>Honest status: what this reel does not show</h2>
+    <ul>
+      <li>All clips are recorded by a bot in a headless build, not played by hand. Feel, balance and fairness of the burrow attack are untested.</li>
+      <li>Not built yet: hub and saves between runs, new weapon forms, hero dodge and hit-react clips (dodge reuses a slash), a distinct 4th devil model (it still reuses Bell Brute), gamepad button prompts, manga-style menus beyond the title, areas 2 and 3 (abandoned school, rooftops), a Leech Queen phase-2 transformation.</li>
+      <li>Frame rate on the GTX 1650 after the new alley (many instanced props) is not measured yet.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

@@ -16,6 +16,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -93,6 +96,7 @@ void AScytheBoss::Configure(int32 InBossId)
 		Moves.Add({ TEXT("Blood Rain"),       Orbs,   1.0f, 0.60f, 1.3f, 0.f,   0.6f, 400.f, 2200.f, 0, 3.f, true,  7, 120.f });
 		Moves.Add({ TEXT("Tendril Smash"),    Slam,   1.0f, 0.35f, 1.3f, 400.f, 1.2f,   0.f,  600.f, 0, 2.f, true,  0,   0.f });
 		Moves.Add({ TEXT("Crimson Pounce"),   Leap,   1.2f, 0.60f, 1.5f, 380.f, 1.3f, 600.f, 1400.f, 0, 2.f, true,  0,   0.f });
+		Moves.Add({ TEXT("Burrow Ambush"),    Burrow, 1.9f, 0.55f, 1.9f, 340.f, 1.4f, 350.f, 2400.f, 0, 3.f, false, 0,   0.f });
 		Moves.Add({ TEXT("Leech Whirl"),      Sweep,  1.2f, 0.90f, 1.4f, 520.f, 1.2f,   0.f,  450.f, 1, 2.f, false, 0,   0.f });
 		Moves.Add({ TEXT("Blood Nova"),       Orbs,   1.4f, 0.50f, 1.8f, 0.f,   0.7f,   0.f, 2400.f, 1, 2.f, false, 14, 360.f });
 		break;
@@ -186,7 +190,7 @@ void AScytheBoss::FacePlayer(float Dt, float Rate)
 
 bool AScytheBoss::ReceiveHit(float Damage, const FVector& KnockVelocity, bool bHeavy, AScythePlayer* Source)
 {
-	if (State == EBossState::Dead || State == EBossState::Intro || State == EBossState::PhaseChange) return false;
+	if (State == EBossState::Dead || State == EBossState::Intro || State == EBossState::PhaseChange || bUnderground) return false;
 
 	Health -= Damage;
 	FlashGlow = 1.f;
@@ -360,6 +364,15 @@ void AScytheBoss::BeginActive()
 
 	switch (Current.Shape)
 	{
+	case BossShape::Burrow:
+	{
+		// erupt exactly where the shadow was
+		SetActorEnableCollision(true);
+		SetActorLocation(FVector(LockedPos.X, LockedPos.Y, GetActorLocation().Z), false);
+		bUnderground = false;
+		ScytheAudio::PlayAt(GetWorld(), TEXT("boss_slam"), GetActorLocation(), 1.1f, 0.8f);
+		break;
+	}
 	case BossShape::Lunge:
 	case BossShape::Leap:
 		GetCharacterMovement()->SetMovementMode(MOVE_Flying);
@@ -479,6 +492,35 @@ void AScytheBoss::Tick(float Dt)
 			default: break;
 			}
 		}
+		if (Current.Shape == BossShape::Burrow)
+		{
+			const float Wp = StateTime / FMath::Max(Current.Windup, 0.1f);
+			const FVector Floor(Loc.X, Loc.Y, FloorZ);
+			if (Wp > 0.16f && !bUnderground)
+			{
+				bUnderground = true;
+				SetActorEnableCollision(false);
+				AScytheArena::Rubble(GetWorld(), Floor, 12, 230.f, 9.f);
+				AScytheArena::Crack(GetWorld(), Floor, 260.f, 6.f);
+				AScytheBloodDrop::Burst(GetWorld(), Floor + FVector(0, 0, 40.f), FVector::UpVector, 14, 1.2f, 1.1f);
+				ScytheAudio::PlayAt(GetWorld(), TEXT("boss_slam"), Loc, 0.8f, 1.2f);
+			}
+			if (bUnderground)
+			{
+				if (Wp < 0.72f && P) LockedPos = P->GetActorLocation();
+				const FVector To = Flat(LockedPos - Loc);
+				const float Dist = To.Size();
+				if (Dist > 4.f) SetActorLocation(Loc + To.GetSafeNormal() * FMath::Min(Dist, 1700.f * Dt), false);
+				TrailTimer -= Dt;
+				if (TrailTimer <= 0.f && Dist > 60.f)
+				{
+					TrailTimer = 0.1f;
+					AScytheArena::Rubble(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ), 3, 90.f, 5.f);
+				}
+				// the shadow: tracks the player, then locks so the dodge is fair
+				AScytheArena::Marker(GetWorld(), FVector(LockedPos.X, LockedPos.Y, FloorZ), 0.f, Current.Range, 0.f, 0.09f, true);
+			}
+		}
 		if (StateTime >= Current.Windup) BeginActive();
 		break;
 	}
@@ -497,6 +539,19 @@ void AScytheBoss::Tick(float Dt)
 				bHitDone = true;
 				ApplyHit(Current.Range, 360.f, Loc + LockedDir * 220.f, LockedDir, Current.DamageMul);
 				AScytheBloodDrop::Burst(GetWorld(), Loc + LockedDir * 220.f, FVector::UpVector, 16, 1.2f, 1.2f);
+				AScytheArena::Rubble(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f, 9, Current.Range, 10.f);
+				AScytheArena::Crack(GetWorld(), FVector(Loc.X, Loc.Y, FloorZ) + LockedDir * 220.f, Current.Range * 0.8f, 6.f);
+			}
+			break;
+		case BossShape::Burrow:
+			if (!bHitDone && StateTime > 0.1f)
+			{
+				bHitDone = true;
+				ApplyHit(Current.Range, 360.f, Loc, LockedDir, Current.DamageMul);
+				const FVector Floor(Loc.X, Loc.Y, FloorZ);
+				AScytheArena::Rubble(GetWorld(), Floor, 18, Current.Range, 16.f);
+				AScytheArena::Crack(GetWorld(), Floor, Current.Range * 1.25f, 8.f);
+				AScytheBloodDrop::Burst(GetWorld(), Floor + FVector(0, 0, 60.f), FVector::UpVector, 28, 1.6f, 1.4f);
 			}
 			break;
 		case BossShape::Sweep:
@@ -521,6 +576,8 @@ void AScytheBoss::Tick(float Dt)
 				bHitDone = true;
 				ApplyHit(Current.Range, 360.f, GetActorLocation(), LockedDir, Current.DamageMul);
 				AScytheBloodDrop::Burst(GetWorld(), GetActorLocation(), FVector::UpVector, 22, 1.4f, 1.3f);
+				AScytheArena::Rubble(GetWorld(), FVector(GetActorLocation().X, GetActorLocation().Y, FloorZ), 10, Current.Range, 11.f);
+				AScytheArena::Crack(GetWorld(), FVector(GetActorLocation().X, GetActorLocation().Y, FloorZ), Current.Range * 0.9f, 6.f);
 			}
 			break;
 		}
@@ -577,6 +634,7 @@ void AScytheBoss::Tick(float Dt)
 
 void AScytheBoss::AnimateVisuals(float Dt)
 {
+	if (bSkeletal) { AnimateSkeletal(Dt); return; }
 	if (!Visual) return;
 	const float T = GetWorld()->GetTimeSeconds();
 
@@ -671,4 +729,160 @@ void AScytheBoss::AnimateVisuals(float Dt)
 	if (State != EBossState::Dead) EyeLight->SetIntensity(Glow);
 
 	AnimateExtras(Dt, T);
+}
+
+
+// ------------------------------------------------------------------ skeletal body (Leech Queen)
+
+bool AScytheBoss::LoadSkeletalVisuals()
+{
+	const FString Dir = TEXT("/Game/Devils/LeechQueen/");
+	USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, *(Dir + TEXT("SK_LeechQueen.SK_LeechQueen")));
+	if (!M) return false;
+	USkeletalMeshComponent* Body = GetMesh();
+	Body->SetSkeletalMeshAsset(M);
+	Body->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *(Dir + TEXT("M_LeechQueen.M_LeechQueen"))))
+	{
+		for (int32 i = 0; i < Body->GetNumMaterials(); ++i) Body->SetMaterial(i, Mat);
+	}
+	auto Ld = [&](const TCHAR* N) { return LoadObject<UAnimSequence>(nullptr, *(Dir + FString(N) + TEXT(".") + FString(N))); };
+	QIdle = Ld(TEXT("SK_LeechQueen_Anim"));
+	QWalk = Ld(TEXT("A_LeechQueen_Walk"));
+	QRun = Ld(TEXT("A_LeechQueen_Run"));
+	QPunch = Ld(TEXT("A_LeechQueen_Punch"));
+	QHit = Ld(TEXT("A_LeechQueen_HitReact"));
+	QDeath = Ld(TEXT("A_LeechQueen_Death"));
+	QJump = Ld(TEXT("A_LeechQueen_Jump"));
+	QDuck = Ld(TEXT("A_LeechQueen_Duck"));
+	if (!QRun) QRun = QWalk;
+	if (!QIdle) return false;
+
+	// fit: 285 uu tall, feet on the floor
+	const FBoxSphereBounds B = M->GetBounds();
+	const float H = static_cast<float>(B.BoxExtent.Z) * 2.f;
+	if (H < 1.f) return false;
+	const float S = 285.f / H;
+	const float FeetZ = static_cast<float>(B.Origin.Z - B.BoxExtent.Z);
+	Body->SetRelativeScale3D(FVector(S));
+	Body->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FeetZ * S));
+	MeshBaseLoc = Body->GetRelativeLocation();
+	Body->SetVisibility(true);
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	EyeLight->SetRelativeLocation(FVector(70.f, 0.f, 70.f));
+	bSkeletal = true;
+	PlayQ(QIdle, 1.f, true, true);
+	return true;
+}
+
+void AScytheBoss::PlayQ(UAnimSequence* A, float Rate, bool bLoop, bool bRestart)
+{
+	if (!A) return;
+	if (bRestart || QCur != A)
+	{
+		QCur = A;
+		GetMesh()->PlayAnimation(A, bLoop);
+	}
+	GetMesh()->SetPlayRate(Rate);
+}
+
+void AScytheBoss::AnimateSkeletal(float Dt)
+{
+	static uint8 LastState = 255;
+	const bool bEnteredWindup = (State == EBossState::Windup) && (static_cast<uint8>(State) != LastState);
+	LastState = static_cast<uint8>(State);
+
+	auto Len = [](UAnimSequence* A) { return A ? FMath::Max(A->GetPlayLength(), 0.1f) : 1.f; };
+	UAnimSequence* A = QIdle;
+	float Rate = 1.f;
+	bool bLoop = true;
+	float Sink = 0.f;
+
+	switch (State)
+	{
+	case EBossState::Chase:
+	{
+		const float Spd = GetVelocity().Size2D();
+		if (Spd > 40.f) { A = QRun; Rate = FMath::Clamp(Spd / FMath::Max(MoveSpeed, 1.f), 0.7f, 1.4f); }
+		break;
+	}
+	case EBossState::Windup:
+	{
+		bLoop = false;
+		const float W = FMath::Max(Current.Windup, 0.2f);
+		switch (Current.Shape)
+		{
+		case BossShape::Burrow:
+			A = QDuck ? QDuck.Get() : QIdle.Get();
+			Rate = Len(A) / (W * 0.45f);
+			Sink = FMath::Clamp(StateTime / (W * 0.16f), 0.f, 1.f);
+			Sink = Sink * Sink * (3.f - 2.f * Sink);
+			break;
+		case BossShape::Leap:
+		case BossShape::Lunge:
+			A = QJump ? QJump.Get() : QPunch.Get();
+			Rate = 0.5f * Len(A) / W;
+			break;
+		default:
+			A = QPunch ? QPunch.Get() : QIdle.Get();
+			Rate = 0.5f * Len(A) / W;
+			break;
+		}
+		break;
+	}
+	case EBossState::Active:
+	{
+		bLoop = false;
+		const float Ac = FMath::Max(Current.Active, 0.2f);
+		switch (Current.Shape)
+		{
+		case BossShape::Burrow:
+		{
+			A = QJump ? QJump.Get() : QPunch.Get();
+			Rate = Len(A) / Ac;
+			const float T = FMath::Clamp(StateTime / (Ac * 0.8f), 0.f, 1.f);
+			Sink = 1.f - FMath::Sqrt(T);
+			break;
+		}
+		case BossShape::Leap:
+		case BossShape::Lunge:
+			A = QJump ? QJump.Get() : QPunch.Get();
+			Rate = 0.5f * Len(A) / Ac;
+			break;
+		default:
+			A = QPunch ? QPunch.Get() : QIdle.Get();
+			Rate = 0.5f * Len(A) / Ac;
+			break;
+		}
+		break;
+	}
+	case EBossState::Recover:
+		Rate = 0.6f;
+		break;
+	case EBossState::Broken:
+		A = QHit ? QHit.Get() : QIdle.Get(); bLoop = false; Rate = 0.5f;
+		break;
+	case EBossState::Dead:
+		A = QDeath ? QDeath.Get() : QIdle.Get(); bLoop = false; Rate = 0.8f;
+		break;
+	case EBossState::Intro:
+	case EBossState::PhaseChange:
+		Rate = 1.5f;
+		break;
+	}
+	PlayQ(A, Rate, bLoop, bEnteredWindup);
+
+	SinkAmt = Sink;
+	GetMesh()->SetRelativeLocation(MeshBaseLoc - FVector(0.f, 0.f, SinkAmt * 330.f));
+	// the whole body pulses when hit or telegraphing
+	const float Pulse = 1.f + FlashGlow * 0.03f;
+	const float Base = GetMesh()->GetRelativeScale3D().X;
+	(void)Base;
+	(void)Pulse;
+
+	float Glow = 1800.f + FlashGlow * 9000.f;
+	if (State == EBossState::Windup) Glow += 6000.f * GetWindupProgress();
+	if (State == EBossState::Broken) Glow = 900.f;
+	if (bUnderground) Glow = 0.f;
+	if (State != EBossState::Dead) EyeLight->SetIntensity(Glow);
 }

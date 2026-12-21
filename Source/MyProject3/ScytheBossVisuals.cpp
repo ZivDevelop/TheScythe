@@ -267,6 +267,8 @@ void AScytheBoss::BuildVisuals()
 	LegPivotL = MakePivot(Visual, FVector(0.f, -18.f, 94.f));
 	LegPivotR = MakePivot(Visual, FVector(0.f, 18.f, 94.f));
 
+	if (BossId == 1 && LoadSkeletalVisuals()) return;
+
 	switch (BossId)
 	{
 	case 0: BuildGorewarden(); break;

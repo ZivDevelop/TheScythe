@@ -1,5 +1,6 @@
 #include "ScythePlayer.h"
 #include "ScytheFoe.h"
+#include "ScytheGore.h"
 #include "ScytheAssets.h"
 #include "ScytheBlood.h"
 #include "ScytheDirector.h"
@@ -121,6 +122,11 @@ void AScythePlayer::LoadAssets()
 	AnimAtk[2] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/animations/attack1/Sword_And_Shield_Slash_Anim.Sword_And_Shield_Slash_Anim"));
 	AnimCharge = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/charge/Male_Crouch_Pose.Male_Crouch_Pose"));
 	AnimPower = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/charge/Standing_Taunt_Battlecry.Standing_Taunt_Battlecry"));
+	// Authored for this skeleton in Blender (Tools/hero/author_moves.py): both sickles stay in the hands throughout.
+	AnimParry = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Parry.Hero_Parry"));
+	AnimBlockEnter = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Enter.Hero_Block_Enter"));
+	AnimBlockHold = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hold.Hero_Block_Hold"));
+	AnimBlockHit = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hit.Hero_Block_Hit"));
 
 	SndSwing[0] = ScytheAssets::Load<USoundBase>(TEXT("/Game/Characters/scythehybrid/charge/atacksw__mp3cut_net_.atacksw__mp3cut_net_"));
 	SndSwing[1] = ScytheAssets::Load<USoundBase>(TEXT("/Game/Characters/scythehybrid/charge/atacksw__mp3cut_net___1_.atacksw__mp3cut_net___1_"));
@@ -138,6 +144,10 @@ void AScythePlayer::LoadAssets()
 	}
 	if (!AnimCharge) AnimCharge = AnimIdle;
 	if (!AnimPower) AnimPower = AnimIdle;
+	if (!AnimParry) AnimParry = AnimCharge;
+	if (!AnimBlockEnter) AnimBlockEnter = AnimCharge;
+	if (!AnimBlockHold) AnimBlockHold = AnimCharge;
+	if (!AnimBlockHit) AnimBlockHit = AnimBlockHold;
 }
 
 void AScythePlayer::PlayAnim(UAnimSequence* Anim, float Rate, bool bLoop, bool bForce)
@@ -273,7 +283,7 @@ void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge,
 	FVector Dir = Nearest->GetActorLocation() - Loc;
 	Dir.Z = 0.f;
 	Dir = Dir.GetSafeNormal();
-	PC->SetControlRotation(FRotator(-8.f, Dir.Rotation().Yaw, 0.f));
+	PC->SetControlRotation(FRotator(CapturePitch, Dir.Rotation().Yaw + CaptureYaw, 0.f));
 
 	if (Threat)
 	{
@@ -281,14 +291,20 @@ void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge,
 		ToThreat.Z = 0.f;
 		ToThreat = ToThreat.GetSafeNormal();
 		const FVector Side = FVector::CrossProduct(ToThreat, FVector::UpVector);
-		if (!Threat->IsBoss() && Threat->GetWindupProgress() > 0.8f && ParryCooldown <= 0.f && BotParryTimer <= 0.f && FMath::FRand() < 0.35f)
+		if (bBotBlock && ParryCooldown <= 0.f && BotBlockHold <= 0.f && Threat->GetWindupProgress() > 0.35f)
+		{
+			bParry = true; // tap, then keep holding: the clip turns into a sustained guard
+			BotBlockHold = 1.4f;
+			return;
+		}
+		if (bBotCanParry && (!Threat->IsBoss() || BotParryChance >= 1.f) && Threat->GetWindupProgress() > 0.8f && ParryCooldown <= 0.f && BotParryTimer <= 0.f && FMath::FRand() < BotParryChance)
 		{
 			bParry = true;
 			BotParryTimer = 1.2f;
 			++BotParries;
 			return;
 		}
-		if (DodgeCooldown <= 0.f && BotDodgeTimer <= 0.f)
+		if (bBotCanDodge && DodgeCooldown <= 0.f && BotDodgeTimer <= 0.f)
 		{
 			bDodge = true;
 			BotDodgeTimer = 0.45f;
@@ -297,6 +313,8 @@ void AScythePlayer::UpdateBot(float Dt, FVector& Move, bool& bAtk, bool& bDodge,
 			return;
 		}
 	}
+
+	if (!bBotCanAttack) return; // demo policy: stand and let them come
 
 	const float Reach = Nearest->IsBoss() ? 330.f : 210.f;
 	if (NearestD > Reach)
@@ -470,9 +488,13 @@ void AScythePlayer::Tick(float Dt)
 	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) || bBotDodge;
 	const bool bHybridPressed = Pressed(EKeys::E, EKeys::Gamepad_FaceButton_Top);
 	const bool bHealPressed = Pressed(EKeys::Q, EKeys::Gamepad_FaceButton_Right);
-	const bool bParryPressed = Pressed(EKeys::F, EKeys::Gamepad_RightShoulder) || bBotParry;
+	BotBlockHold = FMath::Max(0.f, BotBlockHold - Dt);
+	const bool bParryPressed = Pressed(EKeys::F, EKeys::Gamepad_RightShoulder) || bBotParry || ScriptParry;
+	ScriptParry = false;
+	const bool bParryHeld = Held(EKeys::F, EKeys::Gamepad_RightShoulder) || BotBlockHold > 0.f;
+	BotChargeHold = FMath::Max(0.f, BotChargeHold - Dt);
 	const bool bChargeHeld = Held(EKeys::RightMouseButton, EKeys::Gamepad_LeftTriggerAxis) ||
-		PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.5f;
+		PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.5f || BotChargeHold > 0.f;
 
 	switch (Act)
 	{
@@ -571,8 +593,26 @@ void AScythePlayer::Tick(float Dt)
 		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.25f);
 		if (ActTime >= ActDuration)
 		{
-			EndAct();
+			if (bParryHeld) StartBlock();
+			else EndAct();
 		}
+		break;
+	}
+
+	case EScytheAct::Block:
+	{
+		ActTime += Dt;
+		BlockHitTimer = FMath::Max(0.f, BlockHitTimer - Dt);
+		if (!MoveDir.IsNearlyZero()) AddMovementInput(MoveDir, 0.3f);
+		if (!bParryHeld)
+		{
+			EndAct();
+			break;
+		}
+		const float EnterLen = AnimBlockEnter ? AnimBlockEnter->GetPlayLength() : 0.25f;
+		if (BlockHitTimer > 0.f) PlayAnim(AnimBlockHit, 1.f, false);
+		else if (ActTime < EnterLen) PlayAnim(AnimBlockEnter, 1.f, false);
+		else PlayAnim(AnimBlockHold, 1.f, true);
 		break;
 	}
 
@@ -984,8 +1024,20 @@ void AScythePlayer::StartParry()
 	bParryHit = false;
 	ParryCooldown = 0.7f;
 	GetCharacterMovement()->StopMovementImmediately();
-	PlayAnim(AnimCharge, 2.2f, false, true);
+	const float Rate = AnimParry ? FMath::Clamp(AnimParry->GetPlayLength() / ActDuration, 0.8f, 2.5f) : 1.f;
+	PlayAnim(AnimParry, Rate, false, true);
 	AddShake(0.1f);
+}
+
+// Holding the parry key past the timed-parry window turns into a sustained guard.
+void AScythePlayer::StartBlock()
+{
+	Act = EScytheAct::Block;
+	ActTime = 0.f;
+	ActDuration = 0.f;
+	BlockHitTimer = 0.f;
+	GetCharacterMovement()->StopMovementImmediately();
+	PlayAnim(AnimBlockEnter, 1.f, false, true);
 }
 
 void AScythePlayer::StartHybrid()
@@ -1060,6 +1112,30 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 		return 0.f;
 	}
 
+	// Block (hold the parry key): no flinch, most of the damage soaked, a spark where the blades meet the blow.
+	if (Act == EScytheAct::Block)
+	{
+		AScytheFoe* Attacker = Cast<AScytheFoe>(DamageCauser);
+		const float Soak = (Attacker && Attacker->IsBoss()) ? 0.35f : 0.15f;
+		const float Chip = DamageAmount * Soak * (bHybrid ? 0.8f : 1.f);
+		Health -= Chip;
+		BlockHitTimer = AnimBlockHit ? AnimBlockHit->GetPlayLength() : 0.3f;
+		PlayAnim(AnimBlockHit, 1.f, false, true);
+		Blood = FMath::Max(0.f, Blood - 3.f);
+		AddShake(0.35f);
+		HitStop(0.04f, 0.2f);
+		if (Attacker && !Attacker->IsDead()) Attacker->AddPoiseDamage(Attacker->IsBoss() ? 6.f : 30.f);
+		const FVector Guard = GetActorLocation() + GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 70.f);
+		ScytheGore::SlashFlash(GetWorld(), Guard, GetActorRightVector() + FVector(0.f, 0.f, 0.6f), 55.f);
+		PlayAt(SndHit, GetActorLocation(), 0.6f, 0.6f);
+		if (Health <= 0.f)
+		{
+			Health = 0.f;
+			Die();
+		}
+		return Chip;
+	}
+
 	float Dmg = DamageAmount * (bHybrid ? 0.8f : 1.f);
 	Health -= Dmg;
 	HurtFlash = FMath::Min(1.f, 0.5f + Dmg / 2500.f);
@@ -1095,7 +1171,7 @@ void AScythePlayer::Die()
 // The camera only has to stay inside the arena walls: shorten the arm so the camera never ends up behind one.
 void AScythePlayer::ApplyCameraArm(float Dt)
 {
-	float Arm = ArmDesired;
+	float Arm = CaptureArm > 0.f ? CaptureArm : ArmDesired;
 	FVector Centre;
 	float Half = 0.f;
 	APlayerController* PC = PCache.Get();

@@ -77,6 +77,12 @@ public:
 	int32 EnemiesQueued = 0;
 	bool bUpgradePending = false;
 	int32 UpgradeChoices[3] = { 0, 1, 2 };
+	bool bDoorPhase = false;        // after a blessing: pick the next room
+	int32 DoorChoices[2] = { 0, 1 };
+	int32 WaveMod = 0;              // 0 skirmish, 1 ambush (+foes, +score), 2 sanctum (heal, smaller wave)
+	bool bAmbushWave = false;
+	static FString DoorName(int32 Id);
+	static FString DoorDesc(int32 Id);
 	float RunTime = 0.f;
 	float LightningFlash = 0.f;
 	FString BannerTitle;
@@ -95,6 +101,7 @@ public:
 	void MenuBack();
 	void MenuHover(int32 Index);
 	void PickUpgrade(int32 Slot);
+	void ChooseDoor(int32 Slot);
 	FString LeaderboardKey() const;
 	static const TCHAR* LbTabName(int32 Tab);
 
@@ -135,6 +142,8 @@ private:
 	// Scripted smoke test, only active with the -ScytheAutoTest command-line switch (see RunAutoTest).
 	void RunAutoTest();
 	void RunAutoPlay();
+	// `-ScytheCapture=<scenario>`: films one mechanic frame by frame (fixed 30 fps) into Saved/Capture/<scenario>/.
+	void RunCapture();
 
 	void SpawnEnemy(uint8 Type);
 	void SpawnEnemyAt(uint8 Type, const FVector& Loc);

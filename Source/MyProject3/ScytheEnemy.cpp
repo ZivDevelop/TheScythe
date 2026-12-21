@@ -11,6 +11,7 @@
 #include "Components/PointLightComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimSequence.h"
+#include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
@@ -105,23 +106,54 @@ void AScytheEnemy::Configure(uint8 InType, int32 InWave)
 		ScytheAssets::FitMesh(GetMesh(), 182.f * Scale.Z, GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FVector(Scale.X / Scale.Z, Scale.X / Scale.Z, 1.f));
 	}
 
-	EyeLight->SetIntensity(Type >= ScytheEnemyType::Brute ? 6000.f : 2500.f);
+	EyeLight->SetIntensity(Type >= ScytheEnemyType::Brute ? 1500.f : 650.f);
+	EyeLight->SetAttenuationRadius(300.f);
 	PlayAnim(AnimIdle, 1.f, true, true);
 }
 
 void AScytheEnemy::LoadAssets()
 {
-	if (USkeletalMesh* M = ScytheAssets::Load<USkeletalMesh>(TEXT("/Game/Characters/marcus/marcus123.marcus123")))
+	// Our own devils: CC0 base models reshaped and re-built in Tools/devils (Blender), imported into /Game/Devils.
+	const TCHAR* Nice = TEXT("StitchMouth");
+	switch (Type)
+	{
+	case ScytheEnemyType::Lunger: Nice = TEXT("HookCrawler"); break;
+	case ScytheEnemyType::Brute:
+	case ScytheEnemyType::Devil: Nice = TEXT("BellBrute"); break;
+	default: break;
+	}
+	const FString Dir = FString::Printf(TEXT("/Game/Devils/%s/"), Nice);
+	auto Path = [&](const FString& Asset) { return Dir + Asset + TEXT(".") + Asset; };
+
+	if (USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, *Path(FString::Printf(TEXT("SK_%s"), Nice))))
 	{
 		GetMesh()->SetSkeletalMeshAsset(M);
+		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f + DevilMeshYaw, 0.f));
+		if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *Path(FString::Printf(TEXT("M_%s"), Nice))))
+		{
+			for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i) GetMesh()->SetMaterial(i, Mat);
+			UE_LOG(LogTemp, Display, TEXT("[Devil] %s mat=%s slots=%d"), Nice, *Mat->GetName(), GetMesh()->GetNumMaterials());
+		}
+		else UE_LOG(LogTemp, Warning, TEXT("[Devil] %s material NOT FOUND"), Nice);
+		AnimIdle = LoadObject<UAnimSequence>(nullptr, *Path(FString::Printf(TEXT("SK_%s_Anim"), Nice)));
+		AnimRun = LoadObject<UAnimSequence>(nullptr, *Path(FString::Printf(TEXT("A_%s_Run"), Nice)));
+		AnimHit = LoadObject<UAnimSequence>(nullptr, *Path(FString::Printf(TEXT("A_%s_HitReact"), Nice)));
+		AnimDeath = LoadObject<UAnimSequence>(nullptr, *Path(FString::Printf(TEXT("A_%s_Death"), Nice)));
+		UAnimSequence* Punch = LoadObject<UAnimSequence>(nullptr, *Path(FString::Printf(TEXT("A_%s_Punch"), Nice)));
+		for (int32 i = 0; i < 3; ++i) AnimAtk[i] = Punch;
 	}
-	AnimIdle = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Fighting_Idle.Fighting_Idle"));
-	AnimRun = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Running.Running"));
-	AnimHit = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Taking_Punch.Taking_Punch"));
-	AnimDeath = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Falling_Back_Death.Falling_Back_Death"));
-	AnimAtk[0] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Hook_Punch.Hook_Punch"));
-	AnimAtk[1] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Cross_Punch.Cross_Punch"));
-	AnimAtk[2] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Punching.Punching"));
+	else if (USkeletalMesh* Fallback = ScytheAssets::Load<USkeletalMesh>(TEXT("/Game/Characters/marcus/marcus123.marcus123")))
+	{
+		// devil assets not imported yet: old humanoid keeps the game playable
+		GetMesh()->SetSkeletalMeshAsset(Fallback);
+		AnimIdle = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Fighting_Idle.Fighting_Idle"));
+		AnimRun = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Running.Running"));
+		AnimHit = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Taking_Punch.Taking_Punch"));
+		AnimDeath = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/Falling_Back_Death.Falling_Back_Death"));
+		AnimAtk[0] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Hook_Punch.Hook_Punch"));
+		AnimAtk[1] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Cross_Punch.Cross_Punch"));
+		AnimAtk[2] = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/marcus/animationsd/attacking/Punching.Punching"));
+	}
 
 	if (!AnimRun) AnimRun = AnimIdle;
 	if (!AnimIdle) AnimIdle = AnimRun;
@@ -129,6 +161,17 @@ void AScytheEnemy::LoadAssets()
 	for (int32 i = 0; i < 3; ++i)
 	{
 		if (!AnimAtk[i]) AnimAtk[i] = AnimAtk[0] ? AnimAtk[0] : AnimIdle;
+	}
+}
+
+void AScytheEnemy::DemoAnim(int32 Which)
+{
+	switch (Which & 3)
+	{
+	case 1: PlayAnim(AnimRun, 1.f, true, true); break;
+	case 2: PlayAnim(AnimAtk[0], 0.9f, false, true); break;
+	case 3: PlayAnim(AnimHit, 0.9f, false, true); break;
+	default: PlayAnim(AnimIdle, 1.f, true, true); break;
 	}
 }
 
@@ -188,7 +231,7 @@ void AScytheEnemy::Tick(float Dt)
 
 	// Glowing eyes: flicker + flare when struck / winding up
 	HitFlash = FMath::Max(0.f, HitFlash - Dt * 4.f);
-	const float Base = (Type >= ScytheEnemyType::Brute ? 6000.f : 2500.f);
+	const float Base = (Type >= ScytheEnemyType::Brute ? 1500.f : 650.f);
 	const float Flicker = 0.8f + 0.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * (Type == ScytheEnemyType::Lunger ? 40.f : 17.f) + GetUniqueID());
 	const float Wind = (State == EEnemyState::Windup) ? 2.2f : 1.f;
 	EyeLight->SetIntensity(Base * Flicker * Wind + HitFlash * 12000.f);

@@ -21,6 +21,7 @@ enum class EScytheAct : uint8
 	Charge,
 	Power,
 	Parry,
+	Block,
 	Dead
 };
 
@@ -68,6 +69,8 @@ public:
 	bool IsChargeTargetExecutable() const;
 	bool IsDead() const { return Act == EScytheAct::Dead; }
 	bool IsParrying() const { return Act == EScytheAct::Parry; }
+	bool IsBlocking() const { return Act == EScytheAct::Block; }
+	bool IsInAction() const { return Act != EScytheAct::Free && Act != EScytheAct::Dead; }
 	AScytheFoe* GetLockTarget() const { return LockTarget.Get(); }
 
 	// Set by the director while a menu / cutscene / pause owns the screen.
@@ -94,6 +97,18 @@ public:
 	int32 BotSwings = 0;
 	int32 BotDodges = 0;
 	int32 BotParries = 0;
+	// Bot policy, so the capture mode can film one mechanic at a time (all default to the full fighting bot).
+	bool bBotCanAttack = true;
+	bool bBotCanDodge = true;
+	bool bBotCanParry = true;
+	float BotParryChance = 0.35f; // >= 1 also parries bosses
+	float BotChargeHold = 0.f;    // seconds of held charge still to press (capture mode)
+	float BotBlockHold = 0.f;     // seconds of held guard still to press (capture mode)
+	bool bBotBlock = false;        // capture policy: answer a wind-up by holding guard (not by a timed parry)
+	float CaptureArm = 0.f;        // capture mode: camera distance override (cm)
+	float CaptureYaw = 0.f;        // capture mode: orbit the camera this many degrees around the fight
+	float CapturePitch = -8.f;
+	bool ScriptParry = false;      // capture mode: press the parry key once on the next tick
 
 	static constexpr float HybridCost = 50.f;
 	static constexpr float HealCost = 40.f;
@@ -118,6 +133,7 @@ private:
 	void StartDodge(const FVector& InputDir);
 	void StartCharge();
 	void StartParry();
+	void StartBlock();
 	void ToggleLock();
 	void UpdateLockOn(float Dt);
 	void ApplyCameraArm(float Dt);
@@ -157,6 +173,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimAtk[3];
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimCharge;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimPower;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimParry;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockEnter;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockHold;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockHit;
+	float BlockHitTimer = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> CurAnim;
 	UPROPERTY(Transient) TObjectPtr<USoundBase> SndSwing[2];
 	UPROPERTY(Transient) TObjectPtr<USoundBase> SndHit;

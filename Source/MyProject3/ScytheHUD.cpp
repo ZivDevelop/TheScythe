@@ -176,6 +176,20 @@ void AScytheHUD::DrawHUD()
 	if (P && D->IsRunFlow())
 	{
 		const float LowHp = FMath::Clamp(1.f - (P->Health / FMath::Max(P->MaxHealth, 1.f)) * 2.f, 0.f, 1.f);
+		// night rain: screen-space streaks (world geometry would be eaten by the ink outline pass)
+		{
+			const float Sw = Canvas->SizeX, Sh = Canvas->SizeY;
+			for (int32 i = 0; i < 130; ++i)
+			{
+				const float U = FMath::Frac(FMath::Sin(i * 12.9898f) * 43758.55f);
+				const float V = FMath::Frac(FMath::Sin(i * 78.233f) * 12345.68f);
+				const float Speed = 1500.f + 1100.f * V;
+				const float X = FMath::Fmod(U * Sw * 1.3f - T * 150.f * (0.6f + V) + Sw * 4.f, Sw * 1.3f) - Sw * 0.1f;
+				const float Y = FMath::Fmod(V * Sh * 3.1f + T * Speed, Sh * 1.25f) - Sh * 0.1f;
+				const float Len = 22.f + 46.f * V;
+				DrawLine(X, Y, X - Len * 0.12f, Y + Len, FLinearColor(0.72f, 0.82f, 1.f, 0.08f + 0.20f * U), 1.f);
+			}
+		}
 		DrawEdgeBlood(FMath::Max(P->HurtFlash, LowHp * (0.5f + 0.5f * FMath::Sin(T * 6.f))));
 		if (P->bHybrid) DrawEdgeBlood(0.55f);
 		DrawEnemies(P);
@@ -514,22 +528,33 @@ void AScytheHUD::DrawBlessings(UScytheDirector* D)
 {
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
-	const float CardW = FMath::Min(300.f, W * 0.24f);
-	const float CardH = 130.f;
+	const bool bDoors = D->bDoorPhase;
+	const int32 N = bDoors ? 2 : 3;
+	const float CardW = bDoors ? FMath::Min(420.f, W * 0.32f) : FMath::Min(300.f, W * 0.24f);
+	const float CardH = bDoors ? 190.f : 130.f;
 	const float Gap = 30.f;
-	const float Total = CardW * 3.f + Gap * 2.f;
+	const float Total = CardW * N + Gap * (N - 1);
 	const float X0 = (W - Total) * 0.5f;
-	const float Y0 = H * 0.46f;
-	for (int32 i = 0; i < 3; ++i)
+	const float Y0 = H * 0.42f;
+	for (int32 i = 0; i < N; ++i)
 	{
 		const float X = X0 + i * (CardW + Gap);
 		const bool bHot = Hot(X, Y0, CardW, CardH);
+		const int32 Id = bDoors ? D->DoorChoices[i] : D->UpgradeChoices[i];
+		const FLinearColor Tint = bDoors ? (Id == 1 ? FLinearColor(0.5f, 0.03f, 0.04f) : (Id == 2 ? FLinearColor(0.5f, 0.32f, 0.08f) : FLinearColor(0.25f, 0.25f, 0.32f))) : BrightBlood;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X - 3.f, Y0 - 3.f, CardW + 6.f, CardH + 6.f);
 		DrawRect(bHot ? FLinearColor(0.35f, 0.02f, 0.05f, 0.98f) : FLinearColor(0.18f, 0.01f, 0.03f, 0.95f), X, Y0, CardW, CardH);
-		DrawRect(BrightBlood, X, Y0, CardW, 4.f);
+		DrawRect(Tint, X, Y0, CardW, 4.f);
+		if (bDoors)
+		{
+			// a door: arch frame with a glow slit
+			const float Dw = CardW * 0.22f, Dh = CardH * 0.55f;
+			DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 1.f), X + CardW * 0.5f - Dw * 0.5f, Y0 + 18.f, Dw, Dh);
+			DrawRect(Tint, X + CardW * 0.5f - Dw * 0.5f + 5.f, Y0 + 24.f, Dw - 10.f, 4.f);
+		}
 		Txt(FString::Printf(TEXT("[%d]"), i + 1), X + 12.f, Y0 + 14.f, Bone, 1.0f, false);
-		Txt(UScytheDirector::UpgradeName(D->UpgradeChoices[i]), X + CardW * 0.5f, Y0 + 44.f, BrightBlood, 1.3f, true);
-		Txt(UScytheDirector::UpgradeDesc(D->UpgradeChoices[i]), X + CardW * 0.5f, Y0 + 84.f, Bone, 0.95f, true);
+		Txt(bDoors ? UScytheDirector::DoorName(Id) : UScytheDirector::UpgradeName(Id), X + CardW * 0.5f, Y0 + (bDoors ? CardH * 0.62f : 44.f), BrightBlood, 1.3f, true);
+		Txt(bDoors ? UScytheDirector::DoorDesc(Id) : UScytheDirector::UpgradeDesc(Id), X + CardW * 0.5f, Y0 + (bDoors ? CardH * 0.8f : 84.f), Bone, 0.95f, true);
 		if (bHot && bClick)
 		{
 			D->PickUpgrade(i);
@@ -720,7 +745,7 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	if (D->StageIndex == 0 && D->RunTime < 14.f)
 	{
 		const float A = FMath::Clamp((14.f - D->RunTime) / 3.f, 0.f, 1.f);
-		Txt(TEXT("WASD move   LMB attack   SPACE dodge   F parry   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
+		Txt(TEXT("WASD move   LMB attack   SPACE dodge   F parry (hold: block)   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
 	}
 }
 

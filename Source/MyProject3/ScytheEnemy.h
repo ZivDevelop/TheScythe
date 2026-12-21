@@ -30,6 +30,8 @@ class MYPROJECT3_API AScytheEnemy : public AScytheFoe
 	GENERATED_BODY()
 
 public:
+	// capture/demo helper: 0 idle, 1 run, 2 punch, 3 hit-react (loops idle/run)
+	void DemoAnim(int32 Which);
 	AScytheEnemy();
 
 	virtual void BeginPlay() override;
@@ -71,6 +73,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> CurAnim;
 
 	TWeakObjectPtr<AScythePlayer> Target;
+
+	// extra yaw so the imported devil meshes face the way the capsule faces
+	float DevilMeshYaw = 0.f;
 
 	EEnemyState State = EEnemyState::Chase;
 	uint8 Type = ScytheEnemyType::Grunt;

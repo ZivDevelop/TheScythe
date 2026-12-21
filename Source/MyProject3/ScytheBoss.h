@@ -9,6 +9,7 @@ class USceneComponent;
 class UPointLightComponent;
 class AScythePlayer;
 class UMaterialInterface;
+class UAnimSequence;
 
 // Animated decoration (all driven procedurally in AScytheBoss::AnimateExtras)
 struct FChainAnim   // a chainsaw bar whose teeth scroll along it
@@ -51,7 +52,7 @@ enum class EBossState : uint8
 // Move shapes
 namespace BossShape
 {
-	enum : uint8 { Cleave = 0, Slam = 1, Lunge = 2, Orbs = 3, Sweep = 4, Leap = 5 };
+	enum : uint8 { Cleave = 0, Slam = 1, Lunge = 2, Orbs = 3, Sweep = 4, Leap = 5, Burrow = 6 };
 }
 
 struct FBossMove
@@ -127,6 +128,9 @@ private:
 	UStaticMeshComponent* MakePart(USceneComponent* Parent, const TCHAR* ShapeName, const FVector& Loc, const FVector& SizeUU, const FRotator& Rot, const FLinearColor& Color, bool bGlow);
 	USceneComponent* MakePivot(USceneComponent* Parent, const FVector& Loc);
 	void AnimateVisuals(float Dt);
+	void AnimateSkeletal(float Dt);
+	bool LoadSkeletalVisuals();
+	void PlayQ(UAnimSequence* Anim, float Rate, bool bLoop, bool bRestart);
 	void ChooseMove();
 	void BeginWindup(const FBossMove& M);
 	void BeginActive();
@@ -183,6 +187,22 @@ private:
 	FVector LockedPos = FVector::ZeroVector;
 	FVector StartPos = FVector::ZeroVector;
 	int32 LastMove = -1;
+
+	// skeletal body (Leech Queen): clips are driven by the boss state machine
+	bool bSkeletal = false;
+	bool bUnderground = false;
+	float SinkAmt = 0.f;       // 0 = standing, 1 = fully below the floor
+	float TrailTimer = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QIdle;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QWalk;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QRun;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QPunch;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QHit;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QDeath;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QJump;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QDuck;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QCur;
+	FVector MeshBaseLoc = FVector::ZeroVector;
 
 	// procedural animation state
 	float ArmPitchL = 0.f;
