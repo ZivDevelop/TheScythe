@@ -78,5 +78,4 @@ __pycache__/
 SourceAssets/ThirdParty/*
 !SourceAssets/ThirdParty/LICENSES.md
 docs/gifs/*.gif
-docs/reel/
 Saved/Capture/
