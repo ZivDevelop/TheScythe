@@ -52,7 +52,7 @@ enum class EBossState : uint8
 // Move shapes
 namespace BossShape
 {
-	enum : uint8 { Cleave = 0, Slam = 1, Lunge = 2, Orbs = 3, Sweep = 4, Leap = 5, Burrow = 6 };
+	enum : uint8 { Cleave = 0, Slam = 1, Lunge = 2, Orbs = 3, Sweep = 4, Leap = 5, Burrow = 6, Call = 7 };
 }
 
 struct FBossMove
@@ -149,6 +149,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> LegPivotR;
 	UPROPERTY() TObjectPtr<USceneComponent> HeadPivot;
 	UPROPERTY() TObjectPtr<UPointLightComponent> EyeLight;
+	UPROPERTY() TObjectPtr<UPointLightComponent> FillLight; // soft cool light so the body always reads against the dark alley
 	UPROPERTY() TObjectPtr<USceneComponent> ExtraPivot; // tendrils / wings / bell, animated per boss
 	UPROPERTY() TObjectPtr<USceneComponent> WeaponPivot;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> VisualParts;
@@ -193,6 +194,8 @@ private:
 	bool bUnderground = false;
 	float SinkAmt = 0.f;       // 0 = standing, 1 = fully below the floor
 	float TrailTimer = 0.f;
+	float LockPulse = 0.f;
+	TArray<FVector> CallSpots; // where the brood climbs out, shown on the ground before they arrive
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QIdle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QWalk;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QRun;

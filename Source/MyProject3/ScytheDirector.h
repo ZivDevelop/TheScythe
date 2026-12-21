@@ -117,6 +117,7 @@ public:
 	int32 GetWavesInStage() const;
 	bool IsRunFlow() const;
 
+	friend class AScytheBoss; // the boss calls its brood through SpawnEnemyAt
 private:
 	void TrySetup();
 	void BuildMood();

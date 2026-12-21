@@ -26,6 +26,7 @@
 <body>
 <main>
   <h1>The Scythe: mechanics reel</h1>
+  <p class="sub"><b>Rebuild, step 6 (enemies and boss).</b> The Leech Queen is now 2x hero height (360 uu, was 285) with a cool fill light so she reads against the alley, and her phase 2 is a darker crimson with texture kept instead of a flat red flood. The burrow attack locks its target earlier, shows a stone-chip warning ring, and shards now vanish in about 2 seconds. Phase 2 starts with a shockwave. The Hook Crawler was redrawn darker with a short tail and bony back, so it no longer reads as a teal lizard. Dismemberment now works on the devil skeletons too (bone names had never matched, so no devil ever lost a limb): limb and head chunks show in the charge and fight clips below. The blood spray mixes heavy slow blobs with thin fast threads and thickens as it slows. New boss move <i>Brood Call</i>: ground circles appear around the hero, then up to 5 small devils climb out (never more than 6 alive). Not verified: Brood Call is compiled but was not triggered in these clips (moves are random), the limb chunks are still plain capsules, the spray is better but still not real liquid, and none of it has been played by hand. Research pages: giant devils and minions, and the devil-world mechanics, are in separate artifacts.</p>
   <p class="sub"><b>Rebuild, step 5 (blood and hit effects).</b> Blood now leaves a cut as thin fluid streaks that arc under gravity and land as dark, glossy splats; a kill leaves a pool that spreads and fades over about 30 seconds. The charge release got a bright shockwave ring, three crossed slash flashes, a bigger hit-stop (0.24 s), a harder camera kick and a stronger knockback. Heavy hits cut more limbs and heads off. Not verified: the limb cuts in these clips (none were visible in the charge take), and how it feels by hand. Clips below were recorded by the game's bot, not played.</p>
   <p class="sub"><b>Rebuild, step 4 (animations).</b> The new clips come from the CC0 Universal Animation Library 1 and 2 (Quaternius, via OpenGameArt, no sign-in, no payment), retargeted to the hero with a Blender script and checked in preview renders. Each was recorded next to the original in slow motion (the four slow-motion comparisons are in the last block of this page). Choices: <b>parry</b> and <b>block</b> use the free sword-guard clips (the original was a hunched crouch; the new one reads as a guard with the blade forward); <b>dodge</b> uses the free roll, which is the clearest movement of the three tried (original run, lunge dash, roll); <b>charge strike</b> uses the free heavy lunge, while the wind-up keeps the original crouch. Caveat: the hands follow the forearms rigidly, so the two sickles do not cross in the guard. Switches for each original exist on the command line if you prefer them.</p>
   <p class="sub"><b>Rebuild, step 3 (UI cleanup and review fixes).</b> World rain is now translucent and thin and is not touched by the outline pass. Outlines only go around fighters (hero, devils, bosses), so props and floor tiles no longer show dotted dashes. Motion blur is off. The rank letter no longer has a bar through it, enemy health bars sit on top of each body, the wave banner is smaller and higher and fades in about two seconds, the bottom-left bars have more room, the boss bar moved to the top centre, the boss camera is higher and farther back, and the rooftop sky is a night lid. Stills below are 1920x1080 frames from new recordings; nothing was played by hand.</p>
@@ -130,7 +131,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="devils.gif" alt="Devil roster" loading="lazy">
+      <video src="devils.mp4" autoplay loop muted playsinline controls preload="metadata"></video>
       <figcaption>
         <span class="tag">ENEMIES</span>
         <b>Devil roster</b>
@@ -138,7 +139,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="boss.gif" alt="Boss: Leech Queen" loading="lazy">
+      <video src="boss.mp4" autoplay loop muted playsinline controls preload="metadata"></video>
       <figcaption>
         <span class="tag">BOSS</span>
         <b>Boss: Leech Queen</b>
@@ -162,7 +163,7 @@
       </figcaption>
     </figure>
     <figure>
-      <img src="phase2.gif" alt="Leech Queen phase 2: the rage transformation" loading="lazy">
+      <video src="phase2.mp4" autoplay loop muted playsinline controls preload="metadata"></video>
       <figcaption>
         <span class="tag">BOSS</span>
         <b>Leech Queen phase 2: the rage transformation</b>

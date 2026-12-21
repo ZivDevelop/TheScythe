@@ -31,7 +31,7 @@ namespace
 		return MID;
 	}
 
-	int32 FindBone(const USkeletalMeshComponent* Body, const TCHAR* Suffix)
+	int32 FindBoneOne(const USkeletalMeshComponent* Body, const TCHAR* Suffix)
 	{
 		int32 Best = INDEX_NONE;
 		int32 BestLen = MAX_int32;
@@ -48,6 +48,19 @@ namespace
 		return Best;
 	}
 
+	// several rigs share the game: a part lists its bone names separated by '|' and the first one that exists wins
+	int32 FindBone(const USkeletalMeshComponent* Body, const TCHAR* Names)
+	{
+		TArray<FString> Alts;
+		FString(Names).ParseIntoArray(Alts, TEXT("|"));
+		for (const FString& A : Alts)
+		{
+			const int32 I = FindBoneOne(Body, *A);
+			if (I != INDEX_NONE) return I;
+		}
+		return INDEX_NONE;
+	}
+
 	struct FPartDef
 	{
 		const TCHAR* RootBone;
@@ -62,11 +75,11 @@ namespace
 	const FPartDef& PartDef(uint8 Part)
 	{
 		static const FPartDef Defs[ScytheGore::PartCount] = {
-			{ TEXT("Head"),      TEXT("HeadTop_End"), 0.50f, SkinColor },
-			{ TEXT("LeftArm"),   TEXT("LeftHand"),    0.13f, SuitColor },
-			{ TEXT("RightArm"),  TEXT("RightHand"),   0.13f, SuitColor },
-			{ TEXT("LeftUpLeg"), TEXT("LeftFoot"),    0.12f, SuitColor },
-			{ TEXT("RightUpLeg"),TEXT("RightFoot"),   0.12f, SuitColor },
+			{ TEXT("Head"),      TEXT("HeadTop_End|Head_end"), 0.50f, SkinColor },
+			{ TEXT("LeftArm|UpperArm_L"),   TEXT("LeftHand|Middle1_L"),    0.13f, SuitColor },
+			{ TEXT("RightArm|UpperArm_R"),  TEXT("RightHand|Middle1_R"),   0.13f, SuitColor },
+			{ TEXT("LeftUpLeg|UpperLeg_L"), TEXT("LeftFoot|Foot_L"),    0.12f, SuitColor },
+			{ TEXT("RightUpLeg|UpperLeg_R"),TEXT("RightFoot|Foot_R"),   0.12f, SuitColor },
 		};
 		return Defs[FMath::Min<uint8>(Part, ScytheGore::PartCount - 1)];
 	}
@@ -389,7 +402,10 @@ bool ScytheGore::Sever(USkeletalMeshComponent* Body, uint8 Part, const FVector& 
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (AScytheLimb* L = Body->GetWorld()->SpawnActor<AScytheLimb>(AScytheLimb::StaticClass(), Joint, FRotator::ZeroRotator, SP))
 	{
-		L->Init(Joint, bHead ? FVector::UpVector : Axis, Len * (bHead ? 1.f : 1.12f), Radius, Def.Color, bHead, Vel);
+		// devils are pink and purple, so their chunks take the flesh colour instead of the hero's suit
+		const bool bDevilRig = FindBone(Body, TEXT("UpperArm_L")) != INDEX_NONE;
+		const FLinearColor Col = bDevilRig ? (bHead ? FLinearColor(0.42f, 0.10f, 0.30f) : FLinearColor(0.30f, 0.08f, 0.26f)) : Def.Color;
+		L->Init(Joint, bHead ? FVector::UpVector : Axis, Len * (bHead ? 1.f : 1.12f), Radius, Col, bHead, Vel);
 	}
 
 	// 3. the stump pumps blood

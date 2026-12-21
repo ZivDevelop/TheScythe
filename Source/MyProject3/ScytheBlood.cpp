@@ -136,16 +136,19 @@ void AScytheBloodSpray::Init(const FVector& Loc, const FVector& Dir, int32 Count
 	for (int32 i = 0; i < Count; ++i)
 	{
 		// a cone along the cut, not a ball: the fluid leaves in a fan and arcs down
-		const FVector Spread = FMath::VRand() * 0.42f;
-		FVector V = (Base + Spread + FVector(0.f, 0.f, 0.55f)).GetSafeNormal();
-		V *= FMath::FRandRange(300.f, 1150.f) * Power;
+		// a spray is mostly fine fast threads plus heavier slow blobs that drop out early: that mix is what reads as liquid
+		const bool bBlob = FMath::FRand() < 0.3f;
+		const FVector Spread = FMath::VRand() * (bBlob ? 0.6f : 0.3f);
+		FVector V = (Base + Spread + FVector(0.f, 0.f, bBlob ? 0.35f : 0.5f)).GetSafeNormal();
+		V *= (bBlob ? FMath::FRandRange(120.f, 520.f) : FMath::FRandRange(380.f, 1250.f)) * Power;
 		FDroplet D;
-		D.Pos = Loc + FMath::VRand() * 6.f;
+		D.Pos = Loc + FMath::VRand() * 8.f;
 		D.Vel = V;
-		D.W = FMath::FRandRange(0.016f, 0.042f) * Size;
+		D.W = (bBlob ? FMath::FRandRange(0.04f, 0.075f) : FMath::FRandRange(0.012f, 0.03f)) * Size;
+		D.Stretch = bBlob ? 1.f : FMath::FRandRange(0.5f, 1.f);
 		D.bAlive = true;
 		Drops.Add(D);
-		ISM->AddInstance(FTransform(FRotationMatrix::MakeFromX(V).Rotator(), D.Pos, FVector(D.W * 3.f, D.W * 0.7f, D.W * 0.7f)), false);
+		ISM->AddInstance(FTransform(FRotationMatrix::MakeFromX(V).Rotator(), D.Pos, FVector(D.W * (bBlob ? 1.4f : 3.f), D.W * 0.7f, D.W * 0.7f)), false);
 	}
 	Alive = Drops.Num();
 	GSprayDrops += Alive;
@@ -172,7 +175,7 @@ void AScytheBloodSpray::Tick(float Dt)
 		FDroplet& D = Drops[i];
 		if (!D.bAlive) { T[i] = FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector); continue; }
 		D.Vel.Z -= 1250.f * Dt;
-		D.Vel *= 1.f - 0.25f * Dt;
+		D.Vel *= 1.f - 0.9f * Dt;
 		const FVector Next = D.Pos + D.Vel * Dt;
 		FHitResult Hit;
 		if (W->LineTraceSingleByObjectType(Hit, D.Pos, Next, FCollisionObjectQueryParams(ECC_WorldStatic), Params) || Next.Z < 0.f)
@@ -187,8 +190,10 @@ void AScytheBloodSpray::Tick(float Dt)
 		}
 		D.Pos = Next;
 		const float Speed = D.Vel.Size();
-		// a streak: long along the flight, thin across, so fast fluid reads as a ribbon
-		T[i] = FTransform(FRotationMatrix::MakeFromX(D.Vel).ToQuat(), D.Pos, FVector(D.W * 0.9f + Speed / 1500.f, D.W * 0.7f, D.W * 0.7f));
+		// a streak: long along the flight and thin across; it shortens and thickens as the drop slows, so the spray thins into drops
+		const float Len = D.W * 0.9f + (Speed / 1900.f) * D.Stretch;
+		const float Thick = D.W * (0.7f + 0.5f * (1.f - FMath::Clamp(Speed / 900.f, 0.f, 1.f)));
+		T[i] = FTransform(FRotationMatrix::MakeFromX(D.Vel).ToQuat(), D.Pos, FVector(Len, Thick, Thick));
 	}
 	ISM->BatchUpdateInstancesTransforms(0, T, true, true, true);
 	if (Alive <= 0 || Age > 3.5f) Destroy();

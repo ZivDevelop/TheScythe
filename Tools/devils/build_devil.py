@@ -86,14 +86,14 @@ def build_hookcrawler():
     arm, meshes = L.import_base("Big/FBX/Dino.fbx")
     body = meshes[0]
     L.UV_NAME = body.data.uv_layers[0].name
-    pal = {0: L.srgb("#0b0b0d"), 1: L.srgb("#ff3a1a"), 2: L.srgb("#14403a"), 3: L.srgb("#3a1c26"), 4: L.srgb("#ff3a1a"), 5: L.srgb("#240710")}
+    pal = {0: L.srgb("#0b0b0d"), 1: L.srgb("#ff3a1a"), 2: L.srgb("#2a2326"), 3: L.srgb("#4a2a30"), 4: L.srgb("#ff3a1a"), 5: L.srgb("#240710")}
     img = L.build_atlas(OUT + "/T_HookCrawler.png", None, pal, EXTRA, 25)
     mat = L.make_material("M_HookCrawler", img)
     body.data.materials.clear(); body.data.materials.append(mat)
     # --- reshape: lean predatory lunge, thin torso, long forearms, stretched snout
     L.shift(body, ["Torso", "Neck", "Head", "Abdomen"], (0, -0.22, -0.05))
     L.grow(body, ["Abdomen", "Hips", "Torso"], (0.8, 0.85, 1.0), (0, 0.25, 1.4))
-    L.grow(body, ["Head"], (0.85, 1.35, 0.9), (0, 0.1, 2.3))
+    L.grow(body, ["Head"], (0.95, 1.12, 0.9), (0, 0.1, 2.3))  # a shorter, heavier head instead of a long reptile snout
     L.grow_arms(body, (1.15, 0.8, 0.8))
     L.collapse(body, [b + "." + s for b in L.HAND_BONES for s in "LR"], (0, 0, 1.8), 0.02)  # hands are replaced by blades
     L.reshape_eyes(body, {(0, 25), (1, 25)}, sz=0.35, sx=0.85, tilt=0.7)
@@ -122,8 +122,12 @@ def build_hookcrawler():
         parts.append(L.fang("fang", (x, -0.93, 1.97), (x, -0.97, 1.97 - ln), 0.026, "Head", BONE, mat))
         parts.append(L.fang("fang", (x + 0.03, -0.93, 1.78), (x + 0.03, -0.97, 1.78 + ln * 0.9), 0.022, "Head", BONE, mat))
     # --- long whip tail ending in a blade
-    parts.append(L.tube("tail", L.bez((0, 0.55, 1.0), (0, 1.5, 0.7), (0, 2.3, 1.3), 16), [0.19, 0.17, 0.15, 0.13, 0.12, 0.1, 0.09, 0.08, 0.07, 0.06, 0.05, 0.045, 0.04, 0.03, 0.02, 0.012], "Hips", ASH, mat, sides=7))
-    parts.append(L.tube("tailblade", L.bez((0, 2.3, 1.3), (0, 2.55, 1.6), (0, 2.5, 1.95), 8), [0.06] * 6 + [0.03, 0.004], "Hips", BONE, mat, sides=4, flat=0.3))
+    # a short bony stub with a blade instead of the long lizard tail, and an exposed spine of knuckled vertebrae down the stooped back
+    parts.append(L.tube("tail", L.bez((0, 0.55, 1.0), (0, 0.95, 0.85), (0, 1.2, 1.05), 10), [0.15, 0.13, 0.11, 0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03], "Hips", ASH, mat, sides=7))
+    parts.append(L.tube("tailblade", L.bez((0, 1.2, 1.05), (0, 1.35, 1.3), (0, 1.3, 1.6), 8), [0.05] * 6 + [0.025, 0.004], "Hips", BONE, mat, sides=4, flat=0.3))
+    for i in range(6):
+        z = 1.25 + 0.17 * i
+        parts.append(L.tube("vertebra", [(0, 0.40 + 0.01 * i, z), (0, 0.55 + 0.01 * i, z + 0.05)], [0.07, 0.04], "Torso", BONE, mat, sides=5, flat=0.6))
     return arm, body, parts, mat
 
 

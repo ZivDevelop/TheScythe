@@ -3,10 +3,13 @@
 #include "ScytheDirector.h"
 #include "ScytheArena.h"
 #include "ScytheBlood.h"
+#include "ScytheGore.h"
 #include "ScytheProjectile.h"
 #include "ScytheSession.h"
 #include "ScytheStages.h"
 #include "ScytheAudio.h"
+#include "ScytheEnemy.h"
+#include "EngineUtils.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -52,6 +55,14 @@ AScytheBoss::AScytheBoss()
 	EyeLight->SetAttenuationRadius(900.f);
 	EyeLight->SetLightColor(FLinearColor(1.f, 0.04f, 0.03f));
 	EyeLight->SetCastShadows(false);
+
+	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FillLight"));
+	FillLight->SetupAttachment(RootComponent);
+	FillLight->SetRelativeLocation(FVector(260.f, 0.f, 320.f));
+	FillLight->SetIntensity(5000.f);
+	FillLight->SetAttenuationRadius(1100.f);
+	FillLight->SetLightColor(FLinearColor(0.75f, 0.82f, 1.f));
+	FillLight->SetCastShadows(false);
 }
 
 // ------------------------------------------------------------------ setup
@@ -97,6 +108,7 @@ void AScytheBoss::Configure(int32 InBossId)
 		Moves.Add({ TEXT("Tendril Smash"),    Slam,   1.0f, 0.35f, 1.3f, 400.f, 1.2f,   0.f,  600.f, 0, 2.f, true,  0,   0.f });
 		Moves.Add({ TEXT("Crimson Pounce"),   Leap,   1.2f, 0.60f, 1.5f, 380.f, 1.3f, 600.f, 1400.f, 0, 2.f, true,  0,   0.f });
 		Moves.Add({ TEXT("Burrow Ambush"),    Burrow, 1.9f, 0.55f, 1.9f, 340.f, 1.4f, 350.f, 2400.f, 0, 3.f, false, 0,   0.f });
+		Moves.Add({ TEXT("Brood Call"),       Call,   1.5f, 0.50f, 1.5f, 130.f, 0.f,    0.f, 2600.f, 0, 2.f, false, 3,   0.f });
 		Moves.Add({ TEXT("Leech Whirl"),      Sweep,  1.2f, 0.90f, 1.4f, 520.f, 1.2f,   0.f,  450.f, 1, 2.f, false, 0,   0.f });
 		Moves.Add({ TEXT("Blood Nova"),       Orbs,   1.4f, 0.50f, 1.8f, 0.f,   0.7f,   0.f, 2400.f, 1, 2.f, false, 14, 360.f });
 		break;
@@ -365,6 +377,24 @@ void AScytheBoss::BeginActive()
 
 	switch (Current.Shape)
 	{
+	case BossShape::Call:
+	{
+		// never more than six small devils alive at once, so the fight stays readable
+		int32 Alive = 0;
+		for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It) if (*It && !It->IsDead()) ++Alive;
+		UScytheDirector* Dir = GetWorld()->GetSubsystem<UScytheDirector>();
+		for (int32 i = 0; i < CallSpots.Num() && Alive < 6 && Dir; ++i, ++Alive)
+		{
+			const FVector& S = CallSpots[i];
+			AScytheArena::Rubble(GetWorld(), S, 8, 150.f, 6.f);
+			AScytheArena::Crack(GetWorld(), S, 170.f, 4.f);
+			AScytheBloodDrop::Burst(GetWorld(), S + FVector(0, 0, 40.f), FVector::UpVector, 16, 1.2f, 1.2f);
+			Dir->SpawnEnemyAt((i % 3 == 2) ? ScytheEnemyType::Lunger : ScytheEnemyType::Grunt, S);
+		}
+		CallSpots.Reset();
+		ScytheAudio::PlayAt(GetWorld(), TEXT("boss_roar"), GetActorLocation(), 0.9f, 1.1f);
+		break;
+	}
 	case BossShape::Burrow:
 	{
 		// erupt exactly where the shadow was
@@ -490,6 +520,21 @@ void AScytheBoss::Tick(float Dt)
 			case BossShape::Sweep:  AScytheArena::Marker(GetWorld(), Floor, 0.f, Current.Range, 0.f, Life, true); break;
 			case BossShape::Lunge:  AScytheArena::Marker(GetWorld(), Floor, LockedDir.Rotation().Yaw, Current.Range, 2.f * 60.f * Size + 80.f, Life, false); break;
 			case BossShape::Leap:   AScytheArena::Marker(GetWorld(), FVector(LockedPos.X, LockedPos.Y, FloorZ), 0.f, Current.Range, 0.f, Life, true); break;
+			case BossShape::Call:
+			{
+				// the brood climbs out of the ground around the hero: ground circles first, then the arrival
+				CallSpots.Reset();
+				const int32 N = Current.Count + (Phase >= 1 ? 2 : 0);
+				const FVector Around = P ? P->GetActorLocation() : Loc;
+				for (int32 i = 0; i < N; ++i)
+				{
+					const float Ang = (360.f / N) * i + FMath::FRandRange(-20.f, 20.f);
+					const FVector Spot = Around + FRotator(0.f, Ang, 0.f).Vector() * FMath::FRandRange(380.f, 620.f);
+					CallSpots.Add(FVector(Spot.X, Spot.Y, FloorZ));
+					AScytheArena::Marker(GetWorld(), CallSpots.Last(), 0.f, Current.Range, 0.f, Life, true);
+				}
+				break;
+			}
 			default: break;
 			}
 		}
@@ -508,7 +553,8 @@ void AScytheBoss::Tick(float Dt)
 			}
 			if (bUnderground)
 			{
-				if (Wp < 0.72f && P) LockedPos = P->GetActorLocation();
+				const bool bLocked = Wp >= 0.6f;
+					if (!bLocked && P) LockedPos = P->GetActorLocation();
 				const FVector To = Flat(LockedPos - Loc);
 				const float Dist = To.Size();
 				if (Dist > 4.f) SetActorLocation(Loc + To.GetSafeNormal() * FMath::Min(Dist, 1700.f * Dt), false);
@@ -520,6 +566,13 @@ void AScytheBoss::Tick(float Dt)
 				}
 				// the shadow: tracks the player, then locks so the dodge is fair
 				AScytheArena::Marker(GetWorld(), FVector(LockedPos.X, LockedPos.Y, FloorZ), 0.f, Current.Range, 0.f, 0.09f, true);
+					// once locked the ground itself warns: chips jump off the spot every beat until she erupts
+					if (bLocked) LockPulse -= Dt;
+					if (bLocked && LockPulse <= 0.f)
+					{
+						LockPulse = 0.14f;
+						AScytheArena::Rubble(GetWorld(), FVector(LockedPos.X, LockedPos.Y, FloorZ), 3, Current.Range * 0.7f, 4.f);
+					}
 			}
 		}
 		if (StateTime >= Current.Windup) BeginActive();
@@ -763,7 +816,7 @@ bool AScytheBoss::LoadSkeletalVisuals()
 	const FBoxSphereBounds B = M->GetBounds();
 	const float H = static_cast<float>(B.BoxExtent.Z) * 2.f;
 	if (H < 1.f) return false;
-	const float S = 285.f / H;
+	const float S = 360.f / H;
 	const float FeetZ = static_cast<float>(B.Origin.Z - B.BoxExtent.Z);
 	Body->SetRelativeScale3D(FVector(S));
 	Body->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FeetZ * S));
@@ -885,6 +938,7 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 		AScytheArena::Crack(GetWorld(), Floor, 520.f, 10.f);
 		AScytheBloodDrop::Burst(GetWorld(), Floor + FVector(0, 0, 160.f), FVector::UpVector, 40, 1.8f, 1.5f);
 		FlashGlow = 1.f;
+		ScytheGore::Shockwave(GetWorld(), Floor + FVector(0, 0, 4.f), 900.f);
 	}
 	if (State == EBossState::PhaseChange)
 	{
@@ -893,7 +947,7 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f + Shake * 0.5f, 0.f));
 	}
 	else GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-	const float WantScale = bRaged ? 1.12f : 1.f;
+	const float WantScale = bRaged ? 1.18f : 1.f;
 	RageScale = FMath::FInterpTo(RageScale, WantScale, Dt, 2.f);
 	GetMesh()->SetRelativeScale3D(MeshBaseScale * RageScale);
 

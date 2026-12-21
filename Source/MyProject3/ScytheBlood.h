@@ -23,7 +23,7 @@ public:
 	void Init(const FVector& Loc, const FVector& Dir, int32 Count, float Power, float Size);
 
 private:
-	struct FDroplet { FVector Pos; FVector Vel; float W; bool bAlive; };
+	struct FDroplet { FVector Pos; FVector Vel; float W; float Stretch; bool bAlive; };
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> ISM;
 	TArray<FDroplet> Drops;
