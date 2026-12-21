@@ -32,7 +32,7 @@ public:
 	AScytheLimb();
 	virtual void Tick(float DeltaSeconds) override;
 
-	void Init(const FVector& JointLoc, const FVector& Axis, float Length, float Radius, const FLinearColor& Color, bool bIsHead, const FVector& Velocity);
+	void Init(const FVector& JointLoc, const FVector& Axis, float Length, float Radius, const FLinearColor& Color, bool bIsHead, const FVector& Velocity, uint8 Part = 1);
 
 	UFUNCTION()
 	void OnLimbHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
@@ -40,6 +40,7 @@ public:
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Chunk;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Stump;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pieces; // hand, foot, horns and eyes so the chunk reads as the body part it was
 
 	float Age = 0.f;
 	float DripTimer = 0.f;
@@ -103,9 +104,13 @@ public:
 	void Init(const FVector& Center, const FVector& Dir, float InSize);
 
 private:
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Glow;
+	// a slim curved blade built from tapered segments along an arc: red edge glow plus a white core
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Glow;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Core;
 
+	static constexpr int32 Segs = 20;
 	float Age = 0.f;
 	float Size = 200.f;
+	float Bend = 0.45f;     // radians of arc to each side of the middle
+	float Roll = 0.f;       // which way the blade bows
 };

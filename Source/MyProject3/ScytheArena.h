@@ -54,6 +54,9 @@ private:
 	void Inst(UInstancedStaticMeshComponent* C, const FVector& Center, const FVector& HalfExtent, const FRotator& Rot = FRotator::ZeroRotator);
 	void Seg(UInstancedStaticMeshComponent* C, const FVector& A, const FVector& B, float Thick);
 	void NeonBlade(const FVector& Base, float Dir, const FLinearColor& Color, int32 Seed);
+	// Real props (free CC0 Poly Haven models imported by Tools/arena/import_props.py). Floor position, height in cm; false if the asset is missing.
+	bool PlaceProp(const TCHAR* Name, const FVector& FloorPos, const FRotator& Rot, float TargetHeight);
+	TMap<FName, TObjectPtr<UInstancedStaticMeshComponent>> PropISM;
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> RainISM;
 	TArray<FVector> RainPos;

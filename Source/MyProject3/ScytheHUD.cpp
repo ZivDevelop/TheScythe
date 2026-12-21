@@ -30,6 +30,7 @@ void AScytheHUD::AddDamageNumber(const FVector& WorldPos, int32 Value, bool bCri
 {
 	FDmgNum N;
 	N.Pos = WorldPos + FVector(FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-25.f, 25.f), 0.f);
+	N.SlotX = (float)((NumSlot++ % 4) - 1) * 52.f - 26.f + 52.f * 0.5f; // neighbours fan out sideways instead of stacking
 	N.Value = Value;
 	N.Age = 0.f;
 	N.bCrit = bCrit;
@@ -214,7 +215,7 @@ void AScytheHUD::DrawHUD()
 		{
 			const float A = 1.f - N.Age / 0.9f;
 			const FLinearColor C = N.bCrit ? FLinearColor(1.f, 0.85f, 0.1f, A) : FLinearColor(1.f, 0.35f, 0.3f, A);
-			Txt(FString::FromInt(N.Value) + (N.bCrit ? TEXT("!") : TEXT("")), Screen.X, Screen.Y, C, N.bCrit ? 1.7f : 1.15f, true, GEngine->GetLargeFont());
+			Txt(FString::FromInt(N.Value) + (N.bCrit ? TEXT("!") : TEXT("")), Screen.X + N.SlotX, Screen.Y, C, N.bCrit ? 1.7f : 1.15f, true, GEngine->GetLargeFont());
 		}
 	}
 
@@ -562,7 +563,7 @@ void AScytheHUD::DrawBlessings(UScytheDirector* D)
 			DrawRect(Tint, X + CardW * 0.5f - Dw * 0.5f + 5.f, Y0 + 24.f, Dw - 10.f, 4.f);
 		}
 		Txt(FString::Printf(TEXT("[%d]"), i + 1), X + 12.f, Y0 + 14.f, Bone, 1.0f, false);
-		Txt(bDoors ? UScytheDirector::DoorName(Id) : UScytheDirector::UpgradeName(Id), X + CardW * 0.5f, Y0 + (bDoors ? CardH * 0.62f : 44.f), BrightBlood, 1.3f, true);
+		Txt(bDoors ? UScytheDirector::DoorName(Id) : UScytheDirector::UpgradeName(Id), X + CardW * 0.5f, Y0 + (bDoors ? CardH * 0.62f : 44.f), FLinearColor(1.f, 0.86f, 0.5f, 1.f), 1.45f, true);
 		Txt(bDoors ? UScytheDirector::DoorDesc(Id) : UScytheDirector::UpgradeDesc(Id), X + CardW * 0.5f, Y0 + (bDoors ? CardH * 0.8f : 84.f), Bone, 0.95f, true);
 		if (bHot && bClick)
 		{
@@ -701,32 +702,42 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	const float BarW = FMath::Min(440.f * Res, W * 0.3f);
 	const float HpY = H - 96.f * Res;
 	Bar(Pad, HpY, BarW, 14.f * Res, P->Health / P->MaxHealth, FLinearColor(0.85f, 0.12f, 0.16f, 1.f), Ink);
-	Txt(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->Health)), Pad, HpY - 34.f * Res, Bone, 0.9f, false);
+	Txt(TEXT("HP"), Pad, HpY - 22.f * Res, FLinearColor(0.85f, 0.85f, 0.9f, 0.8f), 0.8f, false);
+	{
+		const FString HpStr = FString::Printf(TEXT("%d"), FMath::CeilToInt(P->Health));
+		Txt(HpStr, Pad + BarW - TextSize(HpStr, 0.8f, false).X, HpY - 22.f * Res, Bone, 0.8f, false);
+	}
 
 	const FLinearColor BloodFill = P->bHybrid ? FLinearColor(1.f, 0.5f, 0.1f, 1.f) : FLinearColor(0.78f, 0.1f, 0.45f, 1.f);
 	const float BloodY = H - 62.f * Res;
 	Bar(Pad, BloodY, BarW * 0.75f, 9.f * Res, P->Blood / P->MaxBlood, BloodFill, Ink);
+	Txt(TEXT("BLOOD"), Pad + BarW * 0.75f + 12.f * Res, BloodY - 4.f * Res, FLinearColor(0.85f, 0.85f, 0.9f, 0.8f), 0.8f, false);
 	if (P->NeedBloodFlash > 0.f)
 	{
 		DrawRect(FLinearColor(1.f, 0.2f, 0.2f, P->NeedBloodFlash * 0.5f), Pad, BloodY, BarW * 0.75f, 9.f * Res);
 	}
-	// key hints sit right of the blood bar and only light up when affordable
-	const float HintX = Pad + BarW * 0.75f + 24.f * Res;
-	auto Hint = [&](const TCHAR* Key, float Cost, float X)
+	// one labelled row under the blood bar: each move lights up only when it is affordable
 	{
-		const bool bOk = P->Blood >= Cost;
-		Txt(Key, X, BloodY - 3.f * Res, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.55f), 0.8f, false);
-	};
-	Hint(bUsingPad ? TEXT("Y") : TEXT("E"), AScythePlayer::HybridCost, HintX);
-	Hint(bUsingPad ? TEXT("B") : TEXT("Q"), AScythePlayer::HealCost, HintX + 44.f * Res);
-	Hint(bUsingPad ? TEXT("L2") : TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 88.f * Res);
+		float HX = Pad;
+		const float HY = BloodY + 18.f * Res;
+		auto Hint = [&](const TCHAR* Key, const TCHAR* Name, float Cost)
+		{
+			const bool bOk = P->Blood >= Cost;
+			const FString Label = FString::Printf(TEXT("%s %s"), Key, Name);
+			Txt(Label, HX, HY, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.6f), 0.8f, false);
+			HX += TextSize(Label, 0.8f, false).X + 22.f * Res;
+		};
+		Hint(bUsingPad ? TEXT("Y") : TEXT("E"), TEXT("FORM"), AScythePlayer::HybridCost);
+		Hint(bUsingPad ? TEXT("B") : TEXT("Q"), TEXT("HEAL"), AScythePlayer::HealCost);
+		Hint(bUsingPad ? TEXT("L2") : TEXT("RMB"), TEXT("CHARGE"), AScythePlayer::ChargeCost);
+	}
 	if (P->bHybrid)
 	{
-		Bar(Pad, BloodY + 22.f * Res, BarW * 0.75f, 5.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
+		Bar(Pad, BloodY + 14.f * Res, BarW * 0.75f, 4.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
 	}
 
 	// ---- right: rank letter + combo, nothing else ----
-	const float RX = W - 62.f * Res;
+	const float RX = W - 110.f * Res;
 	const float RY = H * 0.2f;
 	const float Shake = P->GetRankIndex() >= 4 ? FMath::Sin(T * 40.f) * 2.f : 0.f;
 	Txt(P->GetRankName(), RX + Shake, RY, FLinearColor(1.f, 0.82f, 0.25f, 0.9f), 2.0f, true, Big);
@@ -792,9 +803,15 @@ void AScytheHUD::DrawBanner(UScytheDirector* D, AScythePlayer* P)
 	const float Fade = In * Out;
 	if (Fade <= 0.f) return;
 
-	Txt(D->BannerTitle, W * 0.5f, H * 0.1f, FLinearColor(0.95f, 0.05f, 0.08f, Fade * 0.9f), 1.7f, true, Big);
+	// below the boss bar during a boss fight, near the top otherwise; a soft strip keeps it readable on any background
+	const float BY = (D->Flow == EScytheFlow::BossFight) ? H * 0.21f : H * 0.12f;
+	const FVector2D TS = TextSize(D->BannerTitle, 1.7f, true);
+	const FVector2D SS = D->BannerSub.IsEmpty() ? FVector2D::ZeroVector : TextSize(D->BannerSub, 1.0f, false);
+	const float StripW = FMath::Max(TS.X, SS.X) + 80.f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, Fade * 0.45f), (W - StripW) * 0.5f, BY - 8.f, StripW, TS.Y + (SS.Y > 0.f ? SS.Y + 6.f : 0.f) + 16.f);
+	Txt(D->BannerTitle, W * 0.5f, BY, FLinearColor(1.f, 0.16f, 0.14f, Fade), 1.7f, true, Big);
 	if (!D->BannerSub.IsEmpty())
 	{
-		Txt(D->BannerSub, W * 0.5f, H * 0.1f + 44.f, FLinearColor(0.93f, 0.9f, 0.82f, Fade * 0.85f), 1.0f, true);
+		Txt(D->BannerSub, W * 0.5f, BY + TS.Y + 6.f, FLinearColor(0.96f, 0.94f, 0.88f, Fade), 1.0f, true);
 	}
 }

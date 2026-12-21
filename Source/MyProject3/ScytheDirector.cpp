@@ -727,7 +727,9 @@ void UScytheDirector::StartRunNow()
 	Result = FScytheRunResult();
 	if (AScythePlayer* P = Player.Get()) { P->bFrozen = false; P->ApplyMeta(); }
 	ShowCursor(false);
-	EnterStage(0);
+	int32 FirstStage = 0; // test hook: -ScytheStage=N starts the run on stage N (used with -ScytheAutoPlay to measure fps per area)
+	FParse::Value(FCommandLine::Get(), TEXT("ScytheStage="), FirstStage);
+	EnterStage(FirstStage);
 }
 
 void UScytheDirector::EnterStage(int32 Index)
@@ -1348,7 +1350,9 @@ void UScytheDirector::RunAutoPlay()
 		if (Flow == EScytheFlow::DifficultyPick && Now - EndAt > 1.f) { MenuActivate(1); Phase = 2; } // Normal; reloads the level
 		return;
 	}
-	if (Now - Start > 600.0) { Verdict(TEXT("TIMEOUT (bot still alive after 10 min)")); return; }
+	static double Limit = -1.0; // -ScytheAutoPlaySeconds=N ends the bot run early so the perf line can be read
+	if (Limit < 0.0) { float L = 600.f; FParse::Value(FCommandLine::Get(), TEXT("ScytheAutoPlaySeconds="), L); Limit = L; }
+	if (Now - Start > Limit) { Verdict(Limit < 600.0 ? TEXT("TIME LIMIT (perf run)") : TEXT("TIMEOUT (bot still alive after 10 min)")); return; }
 
 	if (P && IsRunFlow())
 	{
@@ -1461,8 +1465,8 @@ void UScytheDirector::RunCapture()
 			else
 			{
 				// close, slightly orbited camera so the hero's body reads; lone enemy for the defensive moves
-				P->CaptureArm = 285.f;
-				P->CaptureYaw = (Name == TEXT("combo") || Name == TEXT("fight")) ? 25.f : 62.f;
+				P->CaptureArm = (Name == TEXT("gore")) ? 205.f : 285.f;
+				P->CaptureYaw = (Name == TEXT("combo") || Name == TEXT("fight")) ? 25.f : (Name == TEXT("gore") ? 38.f : 62.f);
 				P->CapturePitch = -10.f;
 			}
 			RecT = 0.f;

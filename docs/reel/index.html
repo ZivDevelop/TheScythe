@@ -26,6 +26,7 @@
 <body>
 <main>
   <h1>The Scythe: mechanics reel</h1>
+  <p class="sub"><b>Environment, limb and UI pass.</b> Every flat-coloured cube surface now uses free CC0 Poly Haven textures (asphalt, brick, tiles, plaster, damaged concrete, rusty metal, planks; 1k sets, about 13 MB, no sign-in) through one world-aligned triplanar material, so walls and floors have grain and wear instead of flat colour. Real CC0 Poly Haven models replace the cube props: school desks, chairs and a teacher desk; barrels, crates, cardboard boxes, bin bags, utility boxes and road barriers in the alley; generators, gas bottles, electrical boxes, crates, a ladder and barriers on the roof (14 models, about 100 MB of source, imported by script; sources are Poly Haven, CC0). The slanted light-slab planes in the school were removed because they read as floating planks. The slash flash is now a slim, curved, tapered blade (thin at both tips, bowing a different way each time) instead of a thick straight bar. Severed chunks are dressed: heads get horns and glowing eyes, arms a hand and claw, legs a foot. HUD: HP is labelled with its value, the blood bar is labelled, one hint row shows E / Q / RMB prompts only when affordable, the rank column no longer clips, the banner sits below the boss bar and no longer overlaps blessing cards, damage numbers fan out sideways. Measured by the bot at 1920x1080 off-screen on the GTX 1650: Rain Alley 61 fps average (p99 23.5 ms), Dead School 69 fps (p99 20.8 ms), Rooftop 60 fps (p99 23.7 ms). Not done or not verified: the dark-blue puddle slabs and grey checker planes on the alley floor and the gravel patches on the roof are still flat shapes, the skyline towers are still boxes with lit windows, the school walls are textured slabs rather than modelled rooms, nothing was played by hand, and there is no real controller test. Before and after stills follow; the old stills are labelled BEFORE.</p>
   <p class="sub"><b>Rebuild, step 6 (enemies and boss).</b> The Leech Queen is now 2x hero height (360 uu, was 285) with a cool fill light so she reads against the alley, and her phase 2 is a darker crimson with texture kept instead of a flat red flood. The burrow attack locks its target earlier, shows a stone-chip warning ring, and shards now vanish in about 2 seconds. Phase 2 starts with a shockwave. The Hook Crawler was redrawn darker with a short tail and bony back, so it no longer reads as a teal lizard. Dismemberment now works on the devil skeletons too (bone names had never matched, so no devil ever lost a limb): limb and head chunks show in the charge and fight clips below. The blood spray mixes heavy slow blobs with thin fast threads and thickens as it slows. New boss move <i>Brood Call</i>: ground circles appear around the hero, then up to 5 small devils climb out (never more than 6 alive). Not verified: Brood Call is compiled but was not triggered in these clips (moves are random), the limb chunks are still plain capsules, the spray is better but still not real liquid, and none of it has been played by hand. Research pages: giant devils and minions, and the devil-world mechanics, are in separate artifacts.</p>
   <p class="sub"><b>Rebuild, step 5 (blood and hit effects).</b> Blood now leaves a cut as thin fluid streaks that arc under gravity and land as dark, glossy splats; a kill leaves a pool that spreads and fades over about 30 seconds. The charge release got a bright shockwave ring, three crossed slash flashes, a bigger hit-stop (0.24 s), a harder camera kick and a stronger knockback. Heavy hits cut more limbs and heads off. Not verified: the limb cuts in these clips (none were visible in the charge take), and how it feels by hand. Clips below were recorded by the game's bot, not played.</p>
   <p class="sub"><b>Rebuild, step 4 (animations).</b> The new clips come from the CC0 Universal Animation Library 1 and 2 (Quaternius, via OpenGameArt, no sign-in, no payment), retargeted to the hero with a Blender script and checked in preview renders. Each was recorded next to the original in slow motion (the four slow-motion comparisons are in the last block of this page). Choices: <b>parry</b> and <b>block</b> use the free sword-guard clips (the original was a hunched crouch; the new one reads as a guard with the blade forward); <b>dodge</b> uses the free roll, which is the clearest movement of the three tried (original run, lunge dash, roll); <b>charge strike</b> uses the free heavy lunge, while the wind-up keeps the original crouch. Caveat: the hands follow the forearms rigidly, so the two sickles do not cross in the guard. Switches for each original exist on the command line if you prefer them.</p>
@@ -35,35 +36,67 @@
   <p class="sub">Every clip is recorded from the running game (Unreal 5.9), not mocked up. Original devils, Leech Queen boss, Rain Alley, parry and block, and the new run loop.</p>
   <div class="grid">
     <figure>
-      <img src="area_alley.jpg" alt="Rain Alley, the four devils (1920x1080)" loading="lazy">
+      <img src="before_alley.jpg" alt="Rain Alley before the environment pass" loading="lazy">
+      <figcaption><span class="tag">BEFORE</span><b>Rain Alley, flat colours and cube props</b></figcaption>
+    </figure>
+    <figure>
+      <img src="before_school.jpg" alt="Dead School before the environment pass" loading="lazy">
+      <figcaption><span class="tag">BEFORE</span><b>Dead School, checker floor and slab walls</b></figcaption>
+    </figure>
+    <figure>
+      <img src="before_roof.jpg" alt="Rooftop before the environment pass" loading="lazy">
+      <figcaption><span class="tag">BEFORE</span><b>Rooftop, flat slabs and boxes</b></figcaption>
+    </figure>
+    <figure>
+      <img src="before_boss.jpg" alt="Boss arena before the environment pass" loading="lazy">
+      <figcaption><span class="tag">BEFORE</span><b>Boss arena</b></figcaption>
+    </figure>
+    <figure>
+      <img src="area_alley.jpg" alt="Rain Alley after, textured with real props (1920x1080)" loading="lazy">
       <figcaption>
-        <span class="tag">STEP 2</span>
-        <b>Rain Alley, the four devils (1920x1080)</b>
-        <div class="note">Lit so every fighter reads. Outlines are now thin and soft (about 1 px, never full black).</div>
+        <span class="tag">ENV PASS</span>
+        <b>Rain Alley, after (1920x1080)</b>
+        <div class="note">Textured asphalt and brick, real barrels, crates, boxes and bags along the kerbs.</div>
       </figcaption>
     </figure>
     <figure>
-      <img src="area_school.jpg" alt="Dead School (1920x1080)" loading="lazy">
+      <img src="area_school.jpg" alt="Dead School after (1920x1080)" loading="lazy">
       <figcaption>
-        <span class="tag">STEP 2</span>
-        <b>Dead School (1920x1080)</b>
-        <div class="note">Indoors: no rain on screen, no rain sound.</div>
+        <span class="tag">ENV PASS</span>
+        <b>Dead School, after (1920x1080)</b>
+        <div class="note">Textured tiles and plaster, real desks and chairs, calmer floor. Indoors: no rain.</div>
       </figcaption>
     </figure>
     <figure>
-      <img src="area_roof.jpg" alt="Rooftop District (1920x1080)" loading="lazy">
+      <img src="area_roof.jpg" alt="Rooftop District after (1920x1080)" loading="lazy">
       <figcaption>
-        <span class="tag">STEP 2</span>
-        <b>Rooftop District (1920x1080)</b>
-        <div class="note">Outdoors: only a faint world-space rain, no screen rain.</div>
+        <span class="tag">ENV PASS</span>
+        <b>Rooftop District, after (1920x1080)</b>
+        <div class="note">Damaged-concrete texture, generators, gas bottles, barriers and a ladder; the night lid is much bigger so no daytime sky shows.</div>
       </figcaption>
     </figure>
     <figure>
-      <img src="area_boss.jpg" alt="Leech Queen phase 2 (1920x1080)" loading="lazy">
+      <img src="area_boss.jpg" alt="Leech Queen (1920x1080)" loading="lazy">
       <figcaption>
-        <span class="tag">STEP 2</span>
-        <b>Leech Queen phase 2 (1920x1080)</b>
-        <div class="note">Boss fight with the close camera.</div>
+        <span class="tag">ENV PASS</span>
+        <b>Leech Queen, after (1920x1080)</b>
+        <div class="note">Boss bar at the top, "BROKEN - RIPOSTE" under it, HP and blood labelled bottom left.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="slash_close.jpg" alt="Slim curved slash blades" loading="lazy">
+      <figcaption>
+        <span class="tag">SLASH</span>
+        <b>Slim, curved, sharp slash (1920x1080)</b>
+        <div class="note">Thin tapered blades with a white core, bowed differently each hit. Replaces the thick straight bars.</div>
+      </figcaption>
+    </figure>
+    <figure>
+      <video src="gore.mp4" autoplay loop muted playsinline controls preload="metadata"></video>
+      <figcaption>
+        <span class="tag">LIMBS + UI</span>
+        <b>Limb cuts and HUD in a real fight</b>
+        <div class="note">Close camera. Dressed heads (horns, eyes), arms and legs fly off and land; the HUD stays readable. Recorded by the bot.</div>
       </figcaption>
     </figure>
     <figure>

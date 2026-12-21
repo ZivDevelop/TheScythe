@@ -103,7 +103,7 @@ AScytheLimb::AScytheLimb()
 	InitialLifeSpan = 14.f;
 }
 
-void AScytheLimb::Init(const FVector& JointLoc, const FVector& Axis, float Length, float Radius, const FLinearColor& Color, bool bIsHead, const FVector& Velocity)
+void AScytheLimb::Init(const FVector& JointLoc, const FVector& Axis, float Length, float Radius, const FLinearColor& Color, bool bIsHead, const FVector& Velocity, uint8 Part)
 {
 	UStaticMesh* Shape = BasicShape(bIsHead ? TEXT("Sphere") : TEXT("Cylinder"));
 	UStaticMesh* Disc = BasicShape(TEXT("Cylinder"));
@@ -137,6 +137,50 @@ void AScytheLimb::Init(const FVector& JointLoc, const FVector& Axis, float Lengt
 	const float ParentZ = FMath::Max(Chunk->GetComponentScale().Z, 0.01f);
 	Stump->SetRelativeLocation(FVector(0.f, 0.f, bIsHead ? -46.f : -50.5f));
 	Stump->SetRelativeScale3D(FVector(bIsHead ? 0.55f : 1.04f, bIsHead ? 0.55f : 1.04f, 0.035f / ParentZ));
+
+	// dress the capsule up as the part it was: a hand or a foot at the far end, horns and eyes on a head
+	{
+		const FVector S = Chunk->GetComponentScale();
+		auto AddPiece = [&](const TCHAR* ShapeName, const FLinearColor& C, bool bGlow, const FVector& LocalPos, const FVector& WorldSizeCm, const FRotator& RelRot)
+		{
+			UStaticMesh* M = BasicShape(ShapeName);
+			if (!M) return;
+			UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(this);
+			P->SetMobility(EComponentMobility::Movable);
+			P->SetStaticMesh(M);
+			P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			P->SetCastShadow(false);
+			P->SetupAttachment(Chunk);
+			P->RegisterComponent();
+			P->SetRelativeLocation(LocalPos);
+			P->SetRelativeRotation(RelRot);
+			P->SetRelativeScale3D(FVector(WorldSizeCm.X / 100.f / S.X, WorldSizeCm.Y / 100.f / S.Y, WorldSizeCm.Z / 100.f / S.Z));
+			if (UMaterialInstanceDynamic* Mat = MakeMat(C, bGlow)) P->SetMaterial(0, Mat);
+			Pieces.Add(P);
+		};
+		const FLinearColor Light(FMath::Min(Color.R * 2.4f + 0.25f, 1.f), FMath::Min(Color.G * 2.4f + 0.18f, 1.f), FMath::Min(Color.B * 2.0f + 0.18f, 1.f));
+		if (bIsHead)
+		{
+			const float R = Radius;
+			const float K = 50.f / FMath::Max(R, 1.f);     // cm on the head -> local units of the sphere
+			AddPiece(TEXT("Cone"), FLinearColor(0.9f, 0.85f, 0.7f), false, FVector(-31.f, 0.f, 44.f), FVector(R * 0.55f, R * 0.55f, R * 1.1f), FRotator(0.f, 0.f, 24.f));
+			AddPiece(TEXT("Cone"), FLinearColor(0.9f, 0.85f, 0.7f), false, FVector(31.f, 0.f, 44.f), FVector(R * 0.55f, R * 0.55f, R * 1.1f), FRotator(0.f, 0.f, -24.f));
+			AddPiece(TEXT("Sphere"), FLinearColor(3.f, 2.4f, 0.1f), true, FVector(-17.f, 44.f, 6.f), FVector(R * 0.32f), FRotator::ZeroRotator);
+			AddPiece(TEXT("Sphere"), FLinearColor(3.f, 2.4f, 0.1f), true, FVector(17.f, 44.f, 6.f), FVector(R * 0.32f), FRotator::ZeroRotator);
+			(void)K;
+		}
+		else if (Part == ScytheGore::ArmL || Part == ScytheGore::ArmR)
+		{
+			const float Hd = Radius * 3.4f;
+			AddPiece(TEXT("Sphere"), Light, false, FVector(0.f, 0.f, 50.f + 100.f * (Hd * 0.45f) / FMath::Max(Len, 1.f)), FVector(Hd), FRotator::ZeroRotator);
+			AddPiece(TEXT("Cone"), FLinearColor(0.9f, 0.85f, 0.7f), false, FVector(0.f, 0.f, 50.f + 100.f * (Hd * 1.05f) / FMath::Max(Len, 1.f)), FVector(Radius * 0.9f, Radius * 0.9f, Radius * 2.6f), FRotator::ZeroRotator);
+		}
+		else if (Part == ScytheGore::LegL || Part == ScytheGore::LegR)
+		{
+			const float Fh = Radius * 1.7f;
+			AddPiece(TEXT("Cube"), Light * 0.8f, false, FVector(0.f, 0.f, 50.f + 100.f * (Fh * 0.5f) / FMath::Max(Len, 1.f)), FVector(Radius * 3.4f, Radius * 2.4f, Fh), FRotator::ZeroRotator);
+		}
+	}
 
 	Chunk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Chunk->SetCollisionObjectType(ECC_PhysicsBody);
@@ -244,11 +288,11 @@ void AScytheSpurt::Tick(float DeltaSeconds)
 AScytheSlashFlash::AScytheSlashFlash()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	Glow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Glow"));
+	Glow = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Glow"));
 	RootComponent = Glow;
-	Core = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Core"));
+	Core = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Core"));
 	Core->SetupAttachment(Glow);
-	for (UStaticMeshComponent* C : { Glow.Get(), Core.Get() })
+	for (UInstancedStaticMeshComponent* C : { Glow.Get(), Core.Get() })
 	{
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -270,21 +314,55 @@ void AScytheSlashFlash::Init(const FVector& Center, const FVector& Dir, float In
 	Core->SetStaticMesh(Cube);
 	if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(5.f, 0.15f, 0.2f), true)) Glow->SetMaterial(0, M);
 	if (UMaterialInstanceDynamic* M = MakeMat(FLinearColor(9.f, 8.f, 8.f), true)) Core->SetMaterial(0, M);
-	SetActorLocationAndRotation(Center, FRotationMatrix::MakeFromX(Dir.GetSafeNormal()).Rotator());
-	Glow->SetWorldScale3D(FVector(0.1f, 0.05f, 0.05f));
+	// the blade lies in the plane of the cut direction and a randomly rolled "up", so it bows a different way each time
+	Roll = FMath::FRandRange(0.f, 360.f);
+	Bend = FMath::FRandRange(0.38f, 0.62f);
+	const FVector D = Dir.GetSafeNormal();
+	const FVector Up = FMath::Abs(D.Z) > 0.95f ? FVector::ForwardVector : FVector::UpVector;
+	FRotator Base = FRotationMatrix::MakeFromXZ(D, Up).Rotator();
+	Base.Roll += Roll;
+	SetActorLocationAndRotation(Center, Base);
+	for (int32 i = 0; i < Segs; ++i)
+	{
+		Glow->AddInstance(FTransform(FVector(0, 0, -9999.f)), false);
+		Core->AddInstance(FTransform(FVector(0, 0, -9999.f)), false);
+	}
 }
 
 void AScytheSlashFlash::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Age += DeltaSeconds;
-	constexpr float Life = 0.16f;
+	constexpr float Life = 0.2f;
 	const float T = FMath::Clamp(Age / Life, 0.f, 1.f);
-	// the cut shoots out fast, then thins to nothing
-	const float Reach = FMath::InterpEaseOut(0.15f, 1.f, FMath::Min(T * 3.f, 1.f), 3.f) * Size / 100.f;
-	const float Thick = (1.f - T) * (1.f - T) * 0.07f;
-	Glow->SetWorldScale3D(FVector(Reach, Thick * 1.8f, Thick * 1.8f));
-	Core->SetRelativeScale3D(FVector(1.f, 0.45f, 0.45f));
+	// the tip shoots across first, then the tail catches up and the blade is gone: a quick, clean cut
+	const float Head = FMath::InterpEaseOut(0.f, 1.f, FMath::Min(T * 3.2f, 1.f), 3.f);
+	const float Tail = FMath::Clamp((T - 0.3f) / 0.7f, 0.f, 1.f);
+	const float Radius = Size * 0.5f / FMath::Sin(Bend);               // chord ~ Size
+	const float Width = Size * 0.021f;                                  // peak thickness in cm (about 10 cm for a big cut, 5 for a small one)
+	TArray<FTransform> G, C;
+	G.SetNum(Segs);
+	C.SetNum(Segs);
+	for (int32 i = 0; i < Segs; ++i)
+	{
+		const float U = (i + 0.5f) / Segs;                              // 0..1 along the blade
+		const float Hidden = (U > Head || U < Tail) ? 1.f : 0.f;
+		const float S = U * 2.f - 1.f;                                  // -1..1
+		const float Ang = S * Bend;
+		// point on the arc, in the actor's X/Z plane; tangent pitch follows the arc
+		const FVector P(Radius * FMath::Sin(Ang), 0.f, Radius * (1.f - FMath::Cos(Ang)) - Radius * (1.f - FMath::Cos(Bend)) * 0.5f);
+		const FRotator Rot(FMath::RadiansToDegrees(Ang), 0.f, 0.f);
+		// needle taper: razor tips, fullest just behind the middle, thinner as it fades
+		const float Profile = FMath::Pow(FMath::Max(0.f, FMath::Cos(S * HALF_PI)), 1.4f);
+		const float Fade = 1.f - T * 0.55f;
+		const float Th = FMath::Max(0.04f, Width * Profile * Fade) / 100.f;
+		const float Len = (2.f * Radius * Bend / Segs) * 1.35f / 100.f;
+		const FVector Scale = Hidden > 0.f ? FVector(0.001f) : FVector(Len, Th * 0.9f, Th);
+		G[i] = FTransform(Rot, P, Scale);
+		C[i] = FTransform(Rot, P, Hidden > 0.f ? FVector(0.001f) : FVector(Len * 0.98f, Th * 0.4f, Th * 0.4f));
+	}
+	Glow->BatchUpdateInstancesTransforms(0, G, false, true, true);
+	Core->BatchUpdateInstancesTransforms(0, C, false, true, true);
 	if (T >= 1.f) Destroy();
 }
 
@@ -405,7 +483,7 @@ bool ScytheGore::Sever(USkeletalMeshComponent* Body, uint8 Part, const FVector& 
 		// devils are pink and purple, so their chunks take the flesh colour instead of the hero's suit
 		const bool bDevilRig = FindBone(Body, TEXT("UpperArm_L")) != INDEX_NONE;
 		const FLinearColor Col = bDevilRig ? (bHead ? FLinearColor(0.42f, 0.10f, 0.30f) : FLinearColor(0.30f, 0.08f, 0.26f)) : Def.Color;
-		L->Init(Joint, bHead ? FVector::UpVector : Axis, Len * (bHead ? 1.f : 1.12f), Radius, Col, bHead, Vel);
+		L->Init(Joint, bHead ? FVector::UpVector : Axis, Len * (bHead ? 1.f : 1.12f), Radius, Col, bHead, Vel, Part);
 	}
 
 	// 3. the stump pumps blood

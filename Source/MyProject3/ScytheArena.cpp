@@ -30,12 +30,63 @@ UStaticMesh* AScytheArena::Shape(const TCHAR* Name)
 	return LoadObject<UStaticMesh>(nullptr, *Path);
 }
 
+// Real surfaces (free CC0 Poly Haven textures, see Tools/arena/make_arena_materials.py): every plain colour the stage builders ask for
+// is mapped to a world-aligned PBR material, tinted with that colour so each stage keeps its mood.
+namespace
+{
+	int32 GArenaStage = 0;
+	FName GSurfOverride = NAME_None;
+
+	FName PickSurface(const FLinearColor& C)
+	{
+		if (GSurfOverride != NAME_None) return GSurfOverride;
+		const float Mx = FMath::Max3(C.R, C.G, C.B);
+		const FScytheStageDef& D = ScytheStages::Get(GArenaStage);
+		if (C.Equals(D.FloorColor, 0.004f))
+		{
+			switch (D.Layout) { case 0: return TEXT("asphalt_02"); case 1: return TEXT("dirty_tiles"); case 2: return TEXT("concrete_floor_damaged_01"); default: return TEXT("concrete_floor_worn_001"); }
+		}
+		if (C.Equals(D.WallColor, 0.004f))
+		{
+			switch (D.Layout) { case 0: return TEXT("brick_wall_005"); case 1: return TEXT("grey_plaster_02"); default: return TEXT("concrete_floor_worn_001"); }
+		}
+		if (Mx < 0.045f) return TEXT("rusty_metal_02");
+		if (C.R > C.G * 1.25f && C.R > C.B * 1.25f && Mx < 0.4f) return (C.B < C.R * 0.45f) ? FName(TEXT("brown_planks_03")) : FName(TEXT("brick_wall_005"));
+		return TEXT("concrete_floor_worn_001");
+	}
+
+	float SurfaceTile(const FName& S)
+	{
+		if (S == TEXT("asphalt_02")) return 260.f;
+		if (S == TEXT("brick_wall_005")) return 240.f;
+		if (S == TEXT("dirty_tiles")) return 200.f;
+		if (S == TEXT("rusty_metal_02")) return 170.f;
+		if (S == TEXT("brown_planks_03")) return 120.f;
+		return 300.f;
+	}
+}
+
 UMaterialInstanceDynamic* AScytheArena::ColorMat(const FLinearColor& Color)
 {
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	const FName Surf = PickSurface(Color);
+	static TMap<FName, TObjectPtr<UMaterialInterface>> Cache;
+	UMaterialInterface* Base = nullptr;
+	if (TObjectPtr<UMaterialInterface>* Hit = Cache.Find(Surf)) Base = *Hit;
+	else
+	{
+		Base = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Arena/Mat/MI_Arena_%s.MI_Arena_%s"), *Surf.ToString(), *Surf.ToString()));
+		Cache.Add(Surf, Base);
+		if (Base) Base->AddToRoot();
+	}
+	const bool bPbr = (Base != nullptr);
+	if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	if (!Base) return nullptr;
 	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, GetTransientPackage());
-	if (MID) MID->SetVectorParameterValue(TEXT("Color"), Color);
+	if (MID)
+	{
+		MID->SetVectorParameterValue(bPbr ? TEXT("Tint") : TEXT("Color"), Color);
+		if (bPbr) MID->SetScalarParameterValue(TEXT("Tile"), SurfaceTile(Surf));
+	}
 	return MID;
 }
 
@@ -130,6 +181,8 @@ AScytheArena* AScytheArena::Build(UWorld* World, int32 StageIndex)
 	if (!A) return nullptr;
 
 	A->Stage = StageIndex;
+	GArenaStage = StageIndex;
+	GSurfOverride = NAME_None;
 	const FScytheStageDef& Def = ScytheStages::Get(StageIndex);
 	A->Half = (Def.Layout == 3) ? 2000.f : 1800.f;
 
@@ -338,6 +391,37 @@ UInstancedStaticMeshComponent* AScytheArena::Batch(const TCHAR* ShapeName, const
 	C->SetupAttachment(RootComponent);
 	C->RegisterComponent();
 	return C;
+}
+
+bool AScytheArena::PlaceProp(const TCHAR* Name, const FVector& FloorPos, const FRotator& Rot, float TargetHeight)
+{
+	const FName Key(Name);
+	UInstancedStaticMeshComponent* C = nullptr;
+	if (TObjectPtr<UInstancedStaticMeshComponent>* Hit = PropISM.Find(Key))
+	{
+		if (!*Hit) return false; // known missing
+		C = *Hit;
+	}
+	if (!C)
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Arena/Props/%s/SM_%s.SM_%s"), Name, Name, Name));
+		if (!Mesh) { PropISM.Add(Key, nullptr); return false; }
+		C = NewObject<UInstancedStaticMeshComponent>(this);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetStaticMesh(Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(true);
+		C->SetupAttachment(RootComponent);
+		C->RegisterComponent();
+		PropISM.Add(Key, C);
+	}
+	const FBoxSphereBounds B = C->GetStaticMesh()->GetBounds();
+	const float Scale = TargetHeight / FMath::Max(B.BoxExtent.Z * 2.f, 1.f);
+	// pivot-independent: stand the mesh's lowest point on the floor
+	const FVector Base = FVector(B.Origin.X, B.Origin.Y, B.Origin.Z - B.BoxExtent.Z) * Scale;
+	const FQuat Q = Rot.Quaternion();
+	C->AddInstance(FTransform(Q, FloorPos - Q.RotateVector(Base), FVector(Scale)), false);
+	return true;
 }
 
 void AScytheArena::Inst(UInstancedStaticMeshComponent* C, const FVector& Center, const FVector& HalfExtent, const FRotator& Rot)
@@ -579,17 +663,29 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 	auto Crates = [&](const FVector& P, float Yaw)
 	{
 		const FLinearColor Wood(0.2f, 0.11f, 0.055f);
-		Part(TEXT("Cube"), P + FVector(0, 0, 55.f), FVector(60.f, 60.f, 55.f), FRotator(0.f, Yaw, 0.f), Wood, true);
-		Part(TEXT("Cube"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(95.f, 12.f, 45.f)), FVector(48.f, 48.f, 45.f), FRotator(0.f, Yaw + 18.f, 0.f), Wood * 0.8f, true);
-		Part(TEXT("Cube"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(14.f, -6.f, 150.f)), FVector(50.f, 50.f, 45.f), FRotator(0.f, Yaw + 36.f, 0.f), Wood * 1.1f, true);
+		AStaticMeshActor* C1 = Part(TEXT("Cube"), P + FVector(0, 0, 55.f), FVector(60.f, 60.f, 55.f), FRotator(0.f, Yaw, 0.f), Wood, true);
+		AStaticMeshActor* C2 = Part(TEXT("Cube"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(95.f, 12.f, 45.f)), FVector(48.f, 48.f, 45.f), FRotator(0.f, Yaw + 18.f, 0.f), Wood * 0.8f, true);
+		AStaticMeshActor* C3 = Part(TEXT("Cube"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(14.f, -6.f, 150.f)), FVector(50.f, 50.f, 45.f), FRotator(0.f, Yaw + 36.f, 0.f), Wood * 1.1f, true);
+		// the blocks stay as invisible collision; real crates show instead
+		if (PlaceProp(TEXT("wooden_crate_01"), P, FRotator(0.f, Yaw, 0.f), 70.f))
+		{
+			PlaceProp(TEXT("wooden_crate_01"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(95.f, 12.f, 0.f)), FRotator(0.f, Yaw + 18.f, 0.f), 56.f);
+			PlaceProp(TEXT("wooden_crate_01"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(14.f, -6.f, 70.f)), FRotator(0.f, Yaw + 36.f, 0.f), 56.f);
+			for (AStaticMeshActor* H : { C1, C2, C3 }) if (H) H->SetActorHiddenInGame(true);
+		}
 	};
 	Crates(FVector(-1450.f, -Hf + 400.f, 0.f), 8.f);
 	Crates(FVector(1440.f, Hf - 380.f, 0.f), -20.f);
 	// barrels, one burning
 	auto Barrel = [&](const FVector& P, const FLinearColor& Col, bool bFire)
 	{
-		Part(TEXT("Cylinder"), P + FVector(0, 0, 48.f), FVector(32.f, 32.f, 48.f), FRotator::ZeroRotator, Col, true);
-		Part(TEXT("Cylinder"), P + FVector(0, 0, 70.f), FVector(33.5f, 33.5f, 4.f), FRotator::ZeroRotator, Metal * 2.f, false);
+		AStaticMeshActor* Body = Part(TEXT("Cylinder"), P + FVector(0, 0, 48.f), FVector(32.f, 32.f, 48.f), FRotator::ZeroRotator, Col, true);
+		AStaticMeshActor* Rim = Part(TEXT("Cylinder"), P + FVector(0, 0, 70.f), FVector(33.5f, 33.5f, 4.f), FRotator::ZeroRotator, Metal * 2.f, false);
+		if (PlaceProp(TEXT("Barrel_01"), P, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), 96.f))
+		{
+			if (Body) Body->SetActorHiddenInGame(true);
+			if (Rim) Rim->SetActorHiddenInGame(true);
+		}
 		if (bFire)
 		{
 			Part(TEXT("Cylinder"), P + FVector(0, 0, 99.f), FVector(26.f, 26.f, 5.f), FRotator::ZeroRotator, Amber * 4.f, false, true);
@@ -600,6 +696,20 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 	Barrel(FVector(-620.f, Hf - 360.f, 0.f), FLinearColor(0.1f, 0.03f, 0.02f), true);
 	Barrel(FVector(-560.f, Hf - 300.f, 0.f), FLinearColor(0.04f, 0.05f, 0.09f), false);
 	Barrel(FVector(1700.f, -Hf + 360.f, 0.f), FLinearColor(0.1f, 0.03f, 0.02f), false);
+	// real props along the kerbs: rubbish, boxes, crates, spare barrels, road barriers and utility boxes
+	{
+		FRandomStream P(3141);
+		auto Kerb = [&](float Inset) { return (P.FRand() < 0.5f ? 1.f : -1.f) * (Hf - Inset); };
+		for (int32 i = 0; i < 14; ++i) PlaceProp(TEXT("trashbag"), FVector(P.FRandRange(-Hf + 260.f, Hf - 260.f), Kerb(P.FRandRange(130.f, 280.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), P.FRandRange(42.f, 62.f));
+		for (int32 i = 0; i < 9; ++i) PlaceProp(TEXT("cardboard_box_01"), FVector(P.FRandRange(-Hf + 260.f, Hf - 260.f), Kerb(P.FRandRange(120.f, 270.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), P.FRandRange(38.f, 70.f));
+		for (int32 i = 0; i < 6; ++i) PlaceProp(TEXT("plastic_crate_01"), FVector(P.FRandRange(-Hf + 260.f, Hf - 260.f), Kerb(P.FRandRange(120.f, 260.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), 42.f);
+		for (int32 i = 0; i < 4; ++i) PlaceProp(TEXT("Barrel_01"), FVector(P.FRandRange(-Hf + 300.f, Hf - 300.f), Kerb(P.FRandRange(120.f, 230.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), 96.f);
+		for (int32 i = 0; i < 4; ++i) PlaceProp(TEXT("utility_box_01"), FVector(-Hf + 500.f + i * 880.f + P.FRandRange(-60.f, 60.f), ((i % 2) ? 1.f : -1.f) * (Hf - 64.f), 0.f), FRotator(0.f, ((i % 2) ? 90.f : -90.f), 0.f), 130.f);
+		PlaceProp(TEXT("concrete_road_barrier"), FVector(Hf - 190.f, -420.f, 0.f), FRotator(0.f, 90.f, 0.f), 92.f);
+		PlaceProp(TEXT("concrete_road_barrier"), FVector(Hf - 190.f, 520.f, 0.f), FRotator(0.f, 84.f, 0.f), 92.f);
+		PlaceProp(TEXT("concrete_road_barrier"), FVector(-Hf + 190.f, -300.f, 0.f), FRotator(0.f, 96.f, 0.f), 92.f);
+		PlaceProp(TEXT("portable_generator"), FVector(1320.f, -Hf + 250.f, 0.f), FRotator(0.f, 20.f, 0.f), 80.f);
+	}
 	// wrecked car as solid cover on the east side
 	{
 		const FVector P(1050.f, 1050.f, 0.f);
@@ -822,13 +932,15 @@ void AScytheArena::BuildSchool(const FScytheStageDef& Def)
 {
 	FRandomStream R(4471);
 	const float Hf = Half;
-	const FLinearColor Tile(0.09f, 0.1f, 0.095f), TileDark(0.025f, 0.03f, 0.03f);
+	const FLinearColor Tile(0.09f, 0.1f, 0.095f), TileDark(0.065f, 0.074f, 0.07f);
 	const FLinearColor Locker(0.05f, 0.1f, 0.09f), Wood(0.07f, 0.035f, 0.02f), Plaster(0.1f, 0.11f, 0.1f);
 	const FLinearColor Moon(0.5f, 0.65f, 1.f), Sick(0.5f, 1.f, 0.55f), BloodRed(1.f, 0.03f, 0.05f);
 
 	// checker floor, scuffed with blood and drag marks
+	GSurfOverride = TEXT("dirty_tiles");
 	UInstancedStaticMeshComponent* TA = Batch(TEXT("Cube"), Tile, false);
 	UInstancedStaticMeshComponent* TB = Batch(TEXT("Cube"), TileDark, false);
+	GSurfOverride = NAME_None;
 	const float T = 300.f;
 	for (int32 i = -6; i <= 5; ++i)
 		for (int32 j = -6; j <= 5; ++j)
@@ -849,7 +961,7 @@ void AScytheArena::BuildSchool(const FScytheStageDef& Def)
 		Inst(Frame, FVector(X - 112.f, Hf - 10.f, 560.f), FVector(6.f, 8.f, 264.f));
 		Inst(Frame, FVector(X + 112.f, Hf - 10.f, 560.f), FVector(6.f, 8.f, 264.f));
 		// light shaft: a thin slab leaning from the window to the floor
-		Inst(Beam, FVector(X - 220.f, Hf - 480.f, 330.f), FVector(70.f, 540.f, 2.f), FRotator(35.f, 0.f, 0.f));
+		(void)Beam; // (the old slanted light-shaft slabs read as floating planks; the window glow does the job)
 	}
 	AddLight(FVector(0, Hf - 260.f, 520.f), Moon, 90000.f, 2600.f);
 
@@ -905,7 +1017,15 @@ void AScytheArena::BuildSchool(const FScytheStageDef& Def)
 			const FVector P = Ctr + FVector((k % 2) * 170.f, (k / 2) * 150.f, 0.f);
 			const bool bOver = R.FRand() < 0.35f;
 			const float Yaw = R.FRandRange(-30.f, 30.f);
-			if (bOver)
+			if (bOver && PlaceProp(TEXT("SchoolDesk_01"), P + FVector(0, 0, 30.f), FRotator(R.FRandRange(75.f, 105.f), Yaw, R.FRandRange(-10.f, 10.f)), 76.f))
+			{
+				PlaceProp(TEXT("SchoolChair_01"), P + FVector(-90.f, 40.f, 0.f), FRotator(0.f, Yaw + 140.f, 0.f), 85.f);
+			}
+			else if (!bOver && PlaceProp(TEXT("SchoolDesk_01"), P, FRotator(0.f, Yaw, 0.f), 76.f))
+			{
+				PlaceProp(TEXT("SchoolChair_01"), P + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(-62.f, 0.f, 0.f)), FRotator(0.f, Yaw, 0.f), 85.f);
+			}
+			else if (bOver)
 			{
 				Inst(Desk, P + FVector(0, 0, 38.f), FVector(52.f, 38.f, 4.f), FRotator(R.FRandRange(70.f, 110.f), Yaw, 0.f));
 			}
@@ -922,6 +1042,7 @@ void AScytheArena::BuildSchool(const FScytheStageDef& Def)
 	// scattered papers glowing faintly under the moon
 	UInstancedStaticMeshComponent* Paper = Batch(TEXT("Cube"), FLinearColor(0.35f, 0.34f, 0.3f), false);
 	for (int32 i = 0; i < 40; ++i) Inst(Paper, FVector(R.FRandRange(-Hf, Hf) * 0.9f, R.FRandRange(-Hf, Hf) * 0.9f, 2.5f), FVector(11.f, 15.f, 0.3f), FRotator(0.f, R.FRandRange(0.f, 360.f), 0.f));
+	PlaceProp(TEXT("metal_office_desk"), FVector(-Hf + 330.f, -560.f, 0.f), FRotator(0.f, 0.f, 0.f), 78.f); // the teacher's desk
 	// an old piano against the east wall as a landmark, keys and all
 	Part(TEXT("Cube"), FVector(Hf - 160.f, 560.f, 70.f), FVector(70.f, 130.f, 70.f), FRotator::ZeroRotator, FLinearColor(0.012f, 0.012f, 0.015f), false);
 	Part(TEXT("Cube"), FVector(Hf - 238.f, 560.f, 100.f), FVector(10.f, 120.f, 6.f), FRotator::ZeroRotator, FLinearColor(0.5f, 0.5f, 0.45f), false);
@@ -1030,10 +1151,25 @@ void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
 	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cube"), FLinearColor(0.04f, 0.09f, 0.14f), true);
 	for (int32 i = 0; i < 9; ++i) Inst(Pud, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 1.5f), FVector(R.FRandRange(100.f, 240.f), R.FRandRange(70.f, 160.f), 0.3f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
 
+	// real roof clutter: generators, gas tanks, electrical boxes, crates, a ladder, jersey barriers along the parapet
+	{
+		FRandomStream P(2718);
+		PlaceProp(TEXT("portable_generator"), FVector(-300.f, Hf - 230.f, 0.f), FRotator(0.f, 180.f, 0.f), 85.f);
+		PlaceProp(TEXT("portable_generator"), FVector(900.f, -Hf + 240.f, 0.f), FRotator(0.f, 0.f, 0.f), 85.f);
+		for (int32 i = 0; i < 6; ++i) PlaceProp(TEXT("propane_tank"), FVector(-700.f + i * 90.f, Hf - 150.f, 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), 62.f);
+		for (int32 i = 0; i < 4; ++i) PlaceProp(TEXT("utility_box_01"), FVector(-Hf + 600.f + i * 800.f, ((i % 2) ? 1.f : -1.f) * (Hf - 70.f), 0.f), FRotator(0.f, ((i % 2) ? 90.f : -90.f), 0.f), 130.f);
+		PlaceProp(TEXT("power_box_01"), FVector(-Hf + 90.f, -300.f, 0.f), FRotator(0.f, 0.f, 0.f), 95.f);
+		PlaceProp(TEXT("power_box_01"), FVector(-Hf + 90.f, 640.f, 0.f), FRotator(0.f, 0.f, 0.f), 95.f);
+		for (int32 i = 0; i < 9; ++i) PlaceProp(TEXT("wooden_crate_01"), FVector(P.FRandRange(-Hf + 250.f, Hf - 250.f), (P.FRand() < 0.5f ? 1.f : -1.f) * (Hf - P.FRandRange(120.f, 260.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), P.FRandRange(44.f, 64.f));
+		for (int32 i = 0; i < 6; ++i) PlaceProp(TEXT("concrete_road_barrier"), FVector(-Hf + 260.f + i * 560.f, -Hf + 130.f, 0.f), FRotator(0.f, 0.f, 0.f), 90.f);
+		PlaceProp(TEXT("wooden_ladder"), FVector(Hf - 120.f, 700.f, 0.f), FRotator(0.f, 90.f, 0.f), 230.f);
+		for (int32 i = 0; i < 8; ++i) PlaceProp(TEXT("trashbag"), FVector(P.FRandRange(-Hf + 300.f, Hf - 300.f), (P.FRand() < 0.5f ? 1.f : -1.f) * (Hf - P.FRandRange(120.f, 240.f)), 0.f), FRotator(0.f, P.FRandRange(0.f, 360.f), 0.f), P.FRandRange(42.f, 60.f));
+	}
+
 	AddLight(FVector(0, 0, 900.f), FLinearColor(0.35f, 0.4f, 0.9f), 120000.f, 3600.f);
 	AddLight(FVector(-Hf + 200.f, 0, 400.f), Red, 60000.f, 2400.f);
 	// night sky lid: nothing daytime-blue may show between the skyline blocks
-	Part(TEXT("Cube"), FVector(0, 0, 2300.f), FVector(Hf + 1400.f, Hf + 1400.f, 40.f), FRotator::ZeroRotator, FLinearColor(0.004f, 0.006f, 0.016f), false);
+	Part(TEXT("Cube"), FVector(0, 0, 2300.f), FVector(Hf + 7000.f, Hf + 7000.f, 40.f), FRotator::ZeroRotator, FLinearColor(0.004f, 0.006f, 0.016f), false);
 	AddLight(FVector(Hf - 300.f, 0, 400.f), Cyan, 40000.f, 2400.f);
 	SetupRain();
 }

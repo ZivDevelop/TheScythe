@@ -25,8 +25,10 @@ private:
 		int32 Value;
 		float Age;
 		bool bCrit;
+		float SlotX = 0.f;
 	};
 	TArray<FDmgNum> Nums;
+	int32 NumSlot = 0;
 
 	void Txt(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter, UFont* F = nullptr);
 	UFont* SizedFont(float Scale, bool bLarge);
