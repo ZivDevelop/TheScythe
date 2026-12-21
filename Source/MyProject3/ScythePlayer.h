@@ -113,6 +113,8 @@ public:
 	float CaptureYaw = 0.f;        // capture mode: orbit the camera this many degrees around the fight
 	float CapturePitch = -8.f;
 	bool ScriptParry = false;      // capture mode: press the parry key once on the next tick
+	bool ScriptAttack = false;     // capture mode: press the attack key once on the next tick
+	float DashFxTimer = 0.f;
 	bool ScriptDodge = false;      // capture mode: press the dodge key once on the next tick
 
 	static constexpr float HybridCost = 50.f;

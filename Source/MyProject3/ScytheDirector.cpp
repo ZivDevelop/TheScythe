@@ -1460,6 +1460,15 @@ void UScytheDirector::RunCapture()
 					LastStep = Step;
 					const float TT = Local;
 					if (Name == TEXT("move_parry") && FMath::Abs(TT - 0.6f) < 0.05f) P->ScriptParry = true;
+					if (Name == TEXT("move_parry") && (FMath::Abs(TT - 0.7f) < 0.05f || FMath::Abs(TT - 2.1f) < 0.05f)) { if (FMath::Abs(TT - 2.1f) < 0.05f) P->ScriptParry = true; else P->TakeDamage(500.f, FDamageEvent(), nullptr, nullptr); }
+					if (Name == TEXT("move_parry") && FMath::Abs(TT - 2.2f) < 0.05f) P->TakeDamage(500.f, FDamageEvent(), nullptr, nullptr);
+					if (Name == TEXT("move_cancels"))
+					{
+						// swing -> dodge, dodge -> attack, charge wind-up -> dodge (the bot presses the keys; the log lists each cancel)
+						if (FMath::Abs(TT - 0.5f) < 0.05f || FMath::Abs(TT - 1.0f) < 0.05f || FMath::Abs(TT - 3.6f) < 0.05f) P->ScriptAttack = true;
+						if (FMath::Abs(TT - 0.7f) < 0.05f || FMath::Abs(TT - 2.8f) < 0.05f) P->ScriptDodge = true;
+						if (FMath::Abs(TT - 1.9f) < 0.05f) { P->Blood = P->MaxBlood; P->BotChargeHold = 1.4f; }
+					}
 					if (Name == TEXT("move_hurt") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.9f) < 0.05f)) P->TakeDamage(500.f, FDamageEvent(), nullptr, nullptr);
 					if (Name == TEXT("move_dodge") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.8f) < 0.05f)) P->ScriptDodge = true;
 					if (Name == TEXT("move_block"))
@@ -1604,7 +1613,7 @@ void UScytheDirector::RunCapture()
 			}
 		}
 		Rec();
-		const float Dur = (Name == TEXT("school") || Name == TEXT("roof")) ? 11.f : Name == TEXT("phase2") ? 14.f : Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : Name == TEXT("move_hurt") ? 9.f : Name == TEXT("move_dodge") ? 9.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
+		const float Dur = (Name == TEXT("school") || Name == TEXT("roof")) ? 11.f : Name == TEXT("phase2") ? 14.f : Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : Name == TEXT("move_cancels") ? 4.6f : Name == TEXT("move_hurt") ? 9.f : Name == TEXT("move_dodge") ? 9.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
 		if (RecT > Dur) Finish();
 		return;
 	}

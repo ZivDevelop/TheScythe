@@ -487,12 +487,25 @@ void AScythePlayer::Tick(float Dt)
 	WantedSpeed *= MoveSpeedMult;
 	if (Act == EScytheAct::Charge) WantedSpeed = 160.f;
 	GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, WantedSpeed, Dt, 10.f);
+	if (Act == EScytheAct::Dodge)
+	{
+		// the dash must not be braked: no friction while it runs, and the speed cap lifted
+		GetCharacterMovement()->MaxWalkSpeed = 2800.f;
+		GetCharacterMovement()->GroundFriction = 0.f;
+		GetCharacterMovement()->BrakingDecelerationWalking = 0.f;
+	}
+	else
+	{
+		GetCharacterMovement()->GroundFriction = 9.f;
+		GetCharacterMovement()->BrakingDecelerationWalking = 2800.f;
+	}
 	if (bFastRun && bShift && GetVelocity().Size2D() > 600.f) TargetFov = ScytheSession::Settings.Fov + 10.f;
 
 	if (Act != EScytheAct::Dodge) DodgeIFrames = FMath::Max(0.f, DodgeIFrames - Dt);
 
 	// Actions
-	const bool bAtkPressed = Pressed(EKeys::LeftMouseButton, EKeys::Gamepad_FaceButton_Left) || bBotAtk;
+	const bool bAtkPressed = Pressed(EKeys::LeftMouseButton, EKeys::Gamepad_FaceButton_Left) || bBotAtk || ScriptAttack;
+	ScriptAttack = false;
 	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) || bBotDodge || ScriptDodge;
 	ScriptDodge = false;
 	const bool bHybridPressed = Pressed(EKeys::E, EKeys::Gamepad_FaceButton_Top);
@@ -576,6 +589,22 @@ void AScythePlayer::Tick(float Dt)
 	{
 		ActTime += Dt;
 		DodgeIFrames = FMath::Max(0.f, DodgeInvuln - ActTime);
+		{
+			// a long, clear dash: about 640 uu, fast at the start and easing out
+			const float U = FMath::Clamp(ActTime / ActDuration, 0.f, 1.f);
+			const FVector V = DodgeDir * 2300.f * FMath::Sqrt(FMath::Max(0.f, 1.f - U));
+			GetCharacterMovement()->Velocity = FVector(V.X, V.Y, GetCharacterMovement()->Velocity.Z);
+			DashFxTimer -= Dt;
+			if (DashFxTimer <= 0.f && U < 0.75f)
+			{
+				DashFxTimer = 0.07f;
+				for (int32 i = 0; i < 2; ++i)
+				{
+					const FVector Side = FVector::CrossProduct(DodgeDir, FVector::UpVector);
+					ScytheGore::SlashFlash(GetWorld(), GetActorLocation() - DodgeDir * 90.f + Side * FMath::FRandRange(-70.f, 70.f) + FVector(0.f, 0.f, FMath::FRandRange(20.f, 150.f)), DodgeDir, 320.f);
+				}
+			}
+		}
 		if (bAtkPressed) bBuffered = true;
 		if (ActTime > ActDuration * 0.55f)
 		{
@@ -829,6 +858,7 @@ float AScythePlayer::GetRankProgress() const
 
 void AScythePlayer::StartAttack()
 {
+	if (Act != EScytheAct::Free) UE_LOG(LogTemp, Display, TEXT("[ScytheCancel] act %d -> Attack"), static_cast<int32>(Act));
 	AttackIndex = (SinceLastAttack < 0.75f) ? (AttackIndex + 1) % 3 : 0;
 	SinceLastAttack = 0.f;
 
@@ -926,6 +956,7 @@ void AScythePlayer::DoAttackSweep()
 
 void AScythePlayer::StartDodge(const FVector& InputDir)
 {
+	const EScytheAct PrevAct = Act;
 	DodgeDir = InputDir.IsNearlyZero() ? -GetActorForwardVector() : InputDir.GetSafeNormal();
 	Act = EScytheAct::Dodge;
 	ActTime = 0.f;
@@ -936,7 +967,9 @@ void AScythePlayer::StartDodge(const FVector& InputDir)
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); // slip through enemies
 	if (!InputDir.IsNearlyZero()) FaceDirection(DodgeDir);
 	HurtAnimTimer = 0.f;
-	LaunchCharacter(DodgeDir * 1700.f, true, false);
+	LaunchCharacter(DodgeDir * 2300.f, true, false);
+	DashFxTimer = 0.f;
+	if (PrevAct != EScytheAct::Free) UE_LOG(LogTemp, Display, TEXT("[ScytheCancel] act %d -> Dodge"), static_cast<int32>(PrevAct));
 	PlayAnim(AnimFast, 1.9f, true, true);
 	bBuffered = false;
 	AddShake(0.2f);
@@ -1159,6 +1192,15 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 		Score += 300 * (1 + GetRankIndex());
 		AddShake(0.8f);
 		HitStop(0.09f, 0.05f);
+		{
+			// bright clash where the blades meet the blow: crossed white-red flashes and a spray of sparks
+			const FVector Clash = GetActorLocation() + GetActorForwardVector() * 85.f + FVector(0.f, 0.f, 75.f);
+			const FVector R = GetActorRightVector();
+			ScytheGore::SlashFlash(GetWorld(), Clash, R + FVector(0.f, 0.f, 0.9f), 140.f);
+			ScytheGore::SlashFlash(GetWorld(), Clash, R - FVector(0.f, 0.f, 0.9f), 140.f);
+			ScytheGore::SlashFlash(GetWorld(), Clash, FVector(0.f, 0.f, 1.f), 110.f);
+			ScytheGore::SlashFlash(GetWorld(), Clash, R, 170.f);
+		}
 		AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + GetActorForwardVector() * 70.f + FVector(0.f, 0.f, 60.f), GetActorForwardVector(), 12, 1.2f, 0.8f);
 		PlayAt(SndHit, GetActorLocation(), 0.8f, 1.5f);
 		ScytheAudio::PlayAt(GetWorld(), TEXT("parry"), GetActorLocation(), 1.f, FMath::FRandRange(0.95f, 1.1f));
