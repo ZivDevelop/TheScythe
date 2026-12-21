@@ -72,3 +72,11 @@ Plugins/**/Intermediate/*
 
 # Cache files for the editor to use
 DerivedDataCache/*
+
+# Overhaul: bulky generated/downloaded files stay local
+__pycache__/
+SourceAssets/ThirdParty/*
+!SourceAssets/ThirdParty/LICENSES.md
+docs/gifs/*.gif
+Saved/Capture/
+SourceAssets/FreeAnims/
