@@ -57,6 +57,10 @@ public:
 	float DodgeCooldownMult = 1.f;
 	float Lifesteal = 0.f;
 
+	float MoveSpeedMult = 1.f;
+	int32 WeaponForm = 0;           // 0 twin sickles, 1 reaper (heavy), 2 bloodfang (fast, leeching)
+	void ApplyMeta();               // permanent upgrades + weapon form from the save, applied at run start
+
 	// Hybrid Form
 	bool bHybrid = false;
 	float HybridTimeLeft = 0.f;

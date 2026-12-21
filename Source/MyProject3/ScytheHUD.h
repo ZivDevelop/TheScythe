@@ -63,5 +63,6 @@ private:
 	bool bMouseMoved = false;
 	bool bClick = false;
 	bool bMousePrev = false;
+	bool bUsingPad = false;   // last input came from a gamepad: show pad glyphs
 	float BossGhost = 1.f;
 };

@@ -20,6 +20,7 @@ enum class EScytheFlow : uint8
 	DifficultyPick,
 	Leaderboard,
 	Settings,
+	Hub,          // the cellar: spend ashes on permanent upgrades and weapon forms
 	Intermission, // between waves / stages (blessing cards when bUpgradePending)
 	Active,       // a wave is running
 	GateOpen,     // waves cleared - walk into the fog gate
@@ -36,6 +37,7 @@ struct FScytheRunResult
 	int64 BossBonus = 0;
 	int64 TimeBonus = 0;
 	int64 Total = 0;
+	int32 Ashes = 0;
 	int32 Stages = 0;
 	bool bVictory = false;
 	int32 Placement = -1;

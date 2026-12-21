@@ -167,10 +167,22 @@ void AScytheHUD::DrawHUD()
 		bMousePrev = bDown;
 	}
 
+	if (PC)
+	{
+		const bool bPadNow = FMath::Abs(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX)) > 0.3f || FMath::Abs(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY)) > 0.3f ||
+			FMath::Abs(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX)) > 0.3f || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom) ||
+			PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.3f || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.3f || PC->IsInputKeyDown(EKeys::Gamepad_RightShoulder);
+		float Mx = 0.f, My = 0.f;
+		PC->GetInputMouseDelta(Mx, My);
+		const bool bKbNow = PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::D) ||
+			PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::SpaceBar) || FMath::Abs(Mx) + FMath::Abs(My) > 2.f;
+		if (bPadNow) bUsingPad = true; else if (bKbNow) bUsingPad = false;
+	}
+
 	if (!D) return;
 
 	const bool bMenuFlow = (D->Flow == EScytheFlow::MainMenu || D->Flow == EScytheFlow::DifficultyPick ||
-		D->Flow == EScytheFlow::Leaderboard || D->Flow == EScytheFlow::Settings || D->Flow == EScytheFlow::Results);
+		D->Flow == EScytheFlow::Leaderboard || D->Flow == EScytheFlow::Settings || D->Flow == EScytheFlow::Hub || D->Flow == EScytheFlow::Results);
 
 	// ---- gameplay layer ----
 	if (P && D->IsRunFlow())
@@ -287,6 +299,15 @@ void AScytheHUD::DrawMenuBackdrop(UScytheDirector* D, float T)
 		Txt(D->GetMenuTitle(), W * 0.075f, H * 0.2f, BrightBlood, 2.8f, false, GEngine->GetLargeFont());
 		DrawMenuItems(D, W * 0.075f, H * 0.36f, 58.f, 1.5f, false, 620.f);
 		Txt(TEXT("Left / Right or click the left / right half to change.  Esc / Backspace to go back."), W * 0.075f, H * 0.36f + 58.f * 5.f + 24.f, FLinearColor(1.f, 1.f, 1.f, 0.6f), 0.9f, false);
+		break;
+	case EScytheFlow::Hub:
+	{
+		const float Step = FMath::Min(52.f, H * 0.062f);
+		const float K = Step / 52.f;
+		Txt(D->GetMenuTitle(), W * 0.075f, H * 0.08f, BrightBlood, 2.8f * FMath::Max(K, 0.7f), false, GEngine->GetLargeFont());
+		DrawMenuItems(D, W * 0.075f, H * 0.2f, Step, 1.35f * K, false, 760.f * K);
+		Txt(D->GetMenuHint(D->MenuIndex), W * 0.075f, H * 0.2f + Step * 8.f + 14.f, FLinearColor(0.93f, 0.9f, 0.82f, 0.85f), FMath::Max(0.8f, K), false);
+	}
 		break;
 	case EScytheFlow::Leaderboard:
 		DrawMenuItems(D, W * 0.075f, H * 0.86f, 58.f, 1.6f, false, 300.f);
@@ -449,6 +470,7 @@ void AScytheHUD::DrawResults(UScytheDirector* D, float T)
 	Y += 8.f * Sc;
 	Line(TEXT("TOTAL"), FString::Printf(TEXT("%lld"), R.Total), true);
 	Line(TEXT("Best style rank"), R.Rank, false);
+	Line(TEXT("Ashes earned"), FString::Printf(TEXT("+%d"), R.Ashes), false);
 
 	if (R.Placement >= 0)
 	{
@@ -705,9 +727,9 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 		const bool bOk = P->Blood >= Cost;
 		Txt(Key, X, BloodY - 6.f * Res, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.55f), 0.85f, false);
 	};
-	Hint(TEXT("E"), AScythePlayer::HybridCost, HintX);
-	Hint(TEXT("Q"), AScythePlayer::HealCost, HintX + 30.f * Res);
-	Hint(TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 60.f * Res);
+	Hint(bUsingPad ? TEXT("Y") : TEXT("E"), AScythePlayer::HybridCost, HintX);
+	Hint(bUsingPad ? TEXT("B") : TEXT("Q"), AScythePlayer::HealCost, HintX + 30.f * Res);
+	Hint(bUsingPad ? TEXT("L2") : TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 60.f * Res);
 	if (P->bHybrid)
 	{
 		Bar(Pad, BloodY + 20.f * Res, BarW * 0.75f, 5.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
@@ -745,7 +767,7 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	if (D->StageIndex == 0 && D->RunTime < 14.f)
 	{
 		const float A = FMath::Clamp((14.f - D->RunTime) / 3.f, 0.f, 1.f);
-		Txt(TEXT("WASD move   LMB attack   SPACE dodge   F parry (hold: block)   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
+		Txt(bUsingPad ? TEXT("L-STICK move   X attack   A dodge   R1 parry (hold: block)   R-STICK click lock-on   L2 charge   Y form   B heal") : TEXT("WASD move   LMB attack   SPACE dodge   F parry (hold: block)   TAB lock-on"), W * 0.5f, H - 120.f * Res, FLinearColor(1.f, 1.f, 1.f, 0.75f * A), 0.9f, true);
 	}
 }
 

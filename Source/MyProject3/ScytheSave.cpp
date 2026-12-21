@@ -63,6 +63,71 @@ TArray<FScytheScoreEntry> UScytheSave::GetBoard(const FString& Key)
 	return TArray<FScytheScoreEntry>();
 }
 
+// ---------------------------------------------------------------- meta progression
+
+namespace
+{
+	constexpr int32 MaxUpgradeLevel = 5;
+	constexpr int32 NumUpgrades = 4;
+}
+
+int32 UScytheSave::GetAshes() { UScytheSave* S = Get(); return S ? S->Ashes : 0; }
+
+void UScytheSave::AddAshes(int32 Amount)
+{
+	if (UScytheSave* S = Get()) { S->Ashes = FMath::Max(0, S->Ashes + Amount); Flush(); }
+}
+
+int32 UScytheSave::GetUpgradeLevel(int32 Id)
+{
+	UScytheSave* S = Get();
+	if (!S || Id < 0 || Id >= NumUpgrades) return 0;
+	return S->UpgradeLevels.IsValidIndex(Id) ? S->UpgradeLevels[Id] : 0;
+}
+
+int32 UScytheSave::UpgradeCost(int32 Id)
+{
+	const int32 L = GetUpgradeLevel(Id);
+	return L >= MaxUpgradeLevel ? -1 : 120 * (L + 1);
+}
+
+bool UScytheSave::BuyUpgrade(int32 Id)
+{
+	UScytheSave* S = Get();
+	const int32 Cost = UpgradeCost(Id);
+	if (!S || Cost < 0 || S->Ashes < Cost) return false;
+	while (S->UpgradeLevels.Num() < NumUpgrades) S->UpgradeLevels.Add(0);
+	S->Ashes -= Cost;
+	S->UpgradeLevels[Id]++;
+	Flush();
+	return true;
+}
+
+bool UScytheSave::IsFormUnlocked(int32 Form)
+{
+	UScytheSave* S = Get();
+	return S && (S->FormMask & (1 << Form)) != 0;
+}
+
+int32 UScytheSave::FormCost(int32 Form) { return Form == 1 ? 500 : (Form == 2 ? 800 : 0); }
+
+bool UScytheSave::UnlockOrEquipForm(int32 Form)
+{
+	UScytheSave* S = Get();
+	if (!S || Form < 0 || Form > 2) return false;
+	if (!IsFormUnlocked(Form))
+	{
+		if (S->Ashes < FormCost(Form)) return false;
+		S->Ashes -= FormCost(Form);
+		S->FormMask |= (1 << Form);
+	}
+	S->SelectedForm = Form;
+	Flush();
+	return true;
+}
+
+int32 UScytheSave::GetSelectedForm() { UScytheSave* S = Get(); return S ? S->SelectedForm : 0; }
+
 void UScytheSave::LoadSettings()
 {
 	if (UScytheSave* S = Get())

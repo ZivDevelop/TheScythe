@@ -6,6 +6,7 @@
 #include "ScytheDirector.h"
 #include "ScytheHUD.h"
 #include "ScytheSession.h"
+#include "ScytheSave.h"
 #include "ScytheAudio.h"
 
 #include "Camera/CameraComponent.h"
@@ -477,6 +478,7 @@ void AScythePlayer::Tick(float Dt)
 	else if (bShift && bFastRun) WantedSpeed = 880.f;
 	else if (bShift) WantedSpeed = 600.f;
 	if (bHybrid) WantedSpeed *= 1.1f;
+	WantedSpeed *= MoveSpeedMult;
 	if (Act == EScytheAct::Charge) WantedSpeed = 160.f;
 	GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, WantedSpeed, Dt, 10.f);
 	if (bFastRun && bShift && GetVelocity().Size2D() > 600.f) TargetFov = ScytheSession::Settings.Fov + 10.f;
@@ -734,6 +736,19 @@ void AScythePlayer::AddKillReward(bool bExecuted)
 	AddBlood(bExecuted ? 30.f : 10.f);
 	Style += bExecuted ? 30.f : 10.f;
 	Score += (bExecuted ? 600 : 150) * (1 + GetRankIndex());
+}
+
+void AScythePlayer::ApplyMeta()
+{
+	if (ScytheSession::bWeekly) return; // weekly runs stay identical for everyone
+	MaxHealth += 1500.f * UScytheSave::GetUpgradeLevel(0);
+	Health = MaxHealth;
+	DamageMult += 0.10f * UScytheSave::GetUpgradeLevel(1);
+	BloodGainMult += 0.12f * UScytheSave::GetUpgradeLevel(2);
+	DodgeCooldownMult *= FMath::Pow(0.92f, static_cast<float>(UScytheSave::GetUpgradeLevel(3)));
+	WeaponForm = UScytheSave::GetSelectedForm();
+	if (WeaponForm == 1) { DamageMult *= 1.4f; MoveSpeedMult = 0.92f; }
+	else if (WeaponForm == 2) { DamageMult *= 0.9f; Lifesteal += 0.06f; BloodGainMult += 0.3f; DodgeCooldownMult *= 0.85f; MoveSpeedMult = 1.05f; }
 }
 
 void AScythePlayer::ApplyUpgrade(int32 Id)

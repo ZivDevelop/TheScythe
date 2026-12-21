@@ -376,6 +376,7 @@ bool UScytheDirector::IsMenuVisible() const
 	case EScytheFlow::DifficultyPick:
 	case EScytheFlow::Leaderboard:
 	case EScytheFlow::Settings:
+	case EScytheFlow::Hub:
 	case EScytheFlow::Results:
 		return true;
 	default:
@@ -392,6 +393,7 @@ FString UScytheDirector::GetMenuTitle() const
 	case EScytheFlow::DifficultyPick: return TEXT("CHOOSE YOUR TORMENT");
 	case EScytheFlow::Leaderboard:    return TEXT("HALL OF THE SLAIN");
 	case EScytheFlow::Settings:       return TEXT("SETTINGS");
+	case EScytheFlow::Hub:            return FString::Printf(TEXT("THE CELLAR  -  %d ASHES"), UScytheSave::GetAshes());
 	case EScytheFlow::Results:        return Result.bVictory ? TEXT("ALL DEVILS SLAIN") : TEXT("YOU DIED");
 	default:                          return FString();
 	}
@@ -408,8 +410,26 @@ TArray<FString> UScytheDirector::GetMenuLabels() const
 	switch (Flow)
 	{
 	case EScytheFlow::MainMenu:
-		L = { TEXT("START RUN"), TEXT("WEEKLY CHALLENGE"), TEXT("LEADERBOARD"), TEXT("SETTINGS"), TEXT("QUIT") };
+		L = { TEXT("START RUN"), TEXT("THE CELLAR"), TEXT("WEEKLY CHALLENGE"), TEXT("LEADERBOARD"), TEXT("SETTINGS"), TEXT("QUIT") };
 		break;
+	case EScytheFlow::Hub:
+	{
+		static const TCHAR* UpName[4] = { TEXT("VITALITY"), TEXT("FURY"), TEXT("BLOODLUST"), TEXT("FLEET FOOT") };
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const int32 Lv = UScytheSave::GetUpgradeLevel(i), Cost = UScytheSave::UpgradeCost(i);
+			L.Add(Cost < 0 ? FString::Printf(TEXT("%s   LV %d / 5   MAX"), UpName[i], Lv) : FString::Printf(TEXT("%s   LV %d / 5   %d ASHES"), UpName[i], Lv, Cost));
+		}
+		static const TCHAR* FormName[3] = { TEXT("TWIN SICKLES"), TEXT("REAPER SCYTHE"), TEXT("BLOODFANG") };
+		for (int32 f = 0; f < 3; ++f)
+		{
+			const bool bOwn = UScytheSave::IsFormUnlocked(f);
+			const bool bSel = UScytheSave::GetSelectedForm() == f;
+			L.Add(FString::Printf(TEXT("%s   %s"), FormName[f], bSel ? TEXT("EQUIPPED") : (bOwn ? TEXT("EQUIP") : *FString::Printf(TEXT("UNLOCK  %d ASHES"), UScytheSave::FormCost(f)))));
+		}
+		L.Add(TEXT("BACK"));
+		break;
+	}
 	case EScytheFlow::DifficultyPick:
 		L = { TEXT("EASY"), TEXT("NORMAL"), TEXT("HARD"), TEXT("NIGHTMARE"), TEXT("BACK") };
 		break;
@@ -432,6 +452,8 @@ TArray<FString> UScytheDirector::GetMenuLabels() const
 	return L;
 }
 
+static FString HubHint(int32 Index);
+
 FString UScytheDirector::GetMenuHint(int32 Index) const
 {
 	if (bPaused) return FString();
@@ -446,17 +468,34 @@ FString UScytheDirector::GetMenuHint(int32 Index) const
 		default: return FString();
 		}
 	}
+	if (Flow == EScytheFlow::Hub) return HubHint(Index);
 	if (Flow == EScytheFlow::MainMenu)
 	{
 		switch (Index)
 		{
 		case 0: return TEXT("Five stages. Each ends with a devil.");
-		case 1: return TEXT("This week's fixed seed:  ") + ScytheSession::WeeklyDescription();
-		case 2: return TEXT("Your best runs, per difficulty.");
+		case 1: return TEXT("Spend ashes from past runs on permanent upgrades and weapon forms.");
+		case 2: return TEXT("This week's fixed seed:  ") + ScytheSession::WeeklyDescription();
+		case 3: return TEXT("Your best runs, per difficulty.");
 		default: return FString();
 		}
 	}
 	return FString();
+}
+
+static FString HubHint(int32 Index)
+{
+	switch (Index)
+	{
+	case 0: return TEXT("+1500 max health per level. Permanent.");
+	case 1: return TEXT("+10% damage per level. Permanent.");
+	case 2: return TEXT("+12% blood gained per level. Permanent.");
+	case 3: return TEXT("-8% dodge cooldown per level. Permanent.");
+	case 4: return TEXT("The starting form. Balanced, with a three-hit combo.");
+	case 5: return TEXT("Heavy. +40% damage, 8% slower movement.");
+	case 6: return TEXT("Fast. -10% damage, +6% lifesteal, +30% blood gain, quicker dodge.");
+	default: return TEXT("Ashes drop at the end of every run. Weekly runs ignore all of this.");
+	}
 }
 
 const TCHAR* UScytheDirector::LbTabName(int32 Tab)
@@ -525,11 +564,18 @@ void UScytheDirector::MenuActivate(int32 Index)
 		switch (Index)
 		{
 		case 0: Flow = EScytheFlow::DifficultyPick; FlowTime = 0.f; MenuIndex = 1; break;
-		case 1: ScytheSession::ApplyWeekly(); BeginRun(); break;
-		case 2: Flow = EScytheFlow::Leaderboard; FlowTime = 0.f; MenuIndex = 0; LbTab = FMath::Clamp(ScytheSession::Difficulty, 0, 3); break;
-		case 3: Flow = EScytheFlow::Settings; FlowTime = 0.f; MenuIndex = 0; break;
+		case 1: Flow = EScytheFlow::Hub; FlowTime = 0.f; MenuIndex = 0; break;
+		case 2: ScytheSession::ApplyWeekly(); BeginRun(); break;
+		case 3: Flow = EScytheFlow::Leaderboard; FlowTime = 0.f; MenuIndex = 0; LbTab = FMath::Clamp(ScytheSession::Difficulty, 0, 3); break;
+		case 4: Flow = EScytheFlow::Settings; FlowTime = 0.f; MenuIndex = 0; break;
 		default: QuitGameNow(); break;
 		}
+		break;
+
+	case EScytheFlow::Hub:
+		if (Index <= 3) { if (!UScytheSave::BuyUpgrade(Index)) ScytheAudio::Play2D(GetWorld(), TEXT("ui_move"), 0.3f); }
+		else if (Index <= 6) { UScytheSave::UnlockOrEquipForm(Index - 4); }
+		else MenuBack();
 		break;
 
 	case EScytheFlow::DifficultyPick:
@@ -597,9 +643,11 @@ void UScytheDirector::MenuBack()
 	case EScytheFlow::DifficultyPick:
 	case EScytheFlow::Leaderboard:
 		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 0; break;
+	case EScytheFlow::Hub:
+		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 1; break;
 	case EScytheFlow::Settings:
 		UScytheSave::SaveSettings();
-		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 3; break;
+		Flow = EScytheFlow::MainMenu; FlowTime = 0.f; MenuIndex = 4; break;
 	default:
 		break;
 	}
@@ -674,7 +722,7 @@ void UScytheDirector::StartRunNow()
 	bResultsDone = false;
 	bPaused = false;
 	Result = FScytheRunResult();
-	if (AScythePlayer* P = Player.Get()) P->bFrozen = false;
+	if (AScythePlayer* P = Player.Get()) { P->bFrozen = false; P->ApplyMeta(); }
 	ShowCursor(false);
 	EnterStage(0);
 }
@@ -782,7 +830,7 @@ void UScytheDirector::WaveCleared()
 	FlowTime = 0.f;
 	bUpgradePending = true;
 	bAdvanceAfterBlessing = false;
-	SetBanner(FString::Printf(TEXT("WAVE %d CLEARED"), WaveInStage), TEXT("Choose a blessing  -  press 1 / 2 / 3, or click a card"));
+	SetBanner(FString::Printf(TEXT("WAVE %d CLEARED"), WaveInStage), TEXT("Choose a blessing  -  1 / 2 / 3, click, or D-pad left / up / right"));
 	if (P) P->bFrozen = true;
 	ShowCursor(true);
 
@@ -842,7 +890,7 @@ void UScytheDirector::PickUpgrade(int32 Slot)
 		DoorChoices[i] = Pool[Pick];
 		Pool.RemoveAt(Pick);
 	}
-	SetBanner(TEXT("TWO DOORS"), TEXT("Choose the next room  -  press 1 / 2, or click a door"));
+	SetBanner(TEXT("TWO DOORS"), TEXT("Choose the next room  -  1 / 2, click, or D-pad left / up"));
 }
 
 void UScytheDirector::ChooseDoor(int32 Slot)
@@ -956,6 +1004,8 @@ void UScytheDirector::ShowResults(bool bVictory)
 	Result.Time = RunTime;
 	static const TCHAR* RankNames[] = { TEXT("D"), TEXT("C"), TEXT("B"), TEXT("A"), TEXT("S"), TEXT("SS"), TEXT("SSS") };
 	Result.Rank = RankNames[FMath::Clamp(BestRank, 0, 6)];
+	Result.Ashes = static_cast<int32>(Result.Total / 350) + Result.Stages * 80 + (bVictory ? 400 : 0);
+	UScytheSave::AddAshes(Result.Ashes);
 
 	FScytheScoreEntry E;
 	E.Score = Result.Total;
@@ -1040,6 +1090,7 @@ void UScytheDirector::UpdateAudio(float Dt)
 	case EScytheFlow::DifficultyPick:
 	case EScytheFlow::Leaderboard:
 	case EScytheFlow::Settings:
+	case EScytheFlow::Hub:
 	case EScytheFlow::Results:
 		SetMusic(TEXT("music_menu"));
 		break;
@@ -1329,7 +1380,7 @@ void UScytheDirector::RunCapture()
 	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
 	AScythePlayer* P = Player.Get();
 	const double Now = FPlatformTime::Seconds();
-	const bool bMenuShot = Name == TEXT("menu");
+	const bool bMenuShot = Name == TEXT("menu") || Name == TEXT("hub");
 
 	auto Rec = [&]()
 	{
@@ -1526,6 +1577,14 @@ void UScytheDirector::RunCapture()
 	if (Phase == 5) // menu: main menu, then the difficulty screen, then settings
 	{
 		Rec();
+		if (Name == TEXT("hub"))
+		{
+			// cellar screen: open it, then walk the cursor down the upgrades and forms
+			if (!bMenuStep && RecT > 1.f) { bMenuStep = true; MenuActivate(1); }
+			if (bMenuStep && Flow == EScytheFlow::Hub) MenuIndex = FMath::Clamp(static_cast<int32>((RecT - 2.f) / 0.6f), 0, 7);
+			if (RecT > 7.5f) Finish();
+			return;
+		}
 		if (!bMenuStep && RecT > 3.f) { bMenuStep = true; MenuActivate(0); }
 		if (RecT > 6.f) Finish();
 	}
@@ -1693,7 +1752,7 @@ void UScytheDirector::Tick(float DeltaTime)
 				FlowTime = 0.f;
 				bUpgradePending = true;
 				bAdvanceAfterBlessing = true;
-				SetBanner(FString::Printf(TEXT("STAGE %d COMPLETE"), StageIndex + 1), TEXT("Choose a blessing  -  press 1 / 2 / 3, or click a card"));
+				SetBanner(FString::Printf(TEXT("STAGE %d COMPLETE"), StageIndex + 1), TEXT("Choose a blessing  -  1 / 2 / 3, click, or D-pad left / up / right"));
 				if (P) P->bFrozen = true;
 				ShowCursor(true);
 				TArray<int32> Pool = { 0, 1, 2, 3, 4 };
