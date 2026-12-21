@@ -383,11 +383,11 @@ void AScythePlayer::UpdateLockOn(float Dt)
 		return;
 	}
 	// frame big devils: pull the camera back (and a bit up) while locked onto a boss
-	const float WantArm = T->IsBoss() ? 600.f : 430.f;
+	const float WantArm = T->IsBoss() ? 720.f : 430.f;
 	ArmDesired = FMath::FInterpTo(ArmDesired, WantArm, Dt, 2.5f);
 	const FVector Aim = T->GetActorLocation() + FVector(0.f, 0.f, 60.f) - (GetActorLocation() + FVector(0.f, 0.f, 60.f));
 	FRotator Want = Aim.Rotation();
-	Want.Pitch = FMath::Clamp(Want.Pitch - 6.f, -35.f, 15.f);
+	Want.Pitch = FMath::Clamp(Want.Pitch - (T->IsBoss() ? 15.f : 6.f), -35.f, 15.f); // bosses: camera higher so the hero never hides them
 	Want.Roll = 0.f;
 	PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, Dt, 7.f));
 }

@@ -71,6 +71,38 @@ def make_blood():
     _finish(mat, "M_Blood")
 
 
+def make_rain():
+    """Translucent unlit streaks: they never write depth or normals, so the ink pass ignores them."""
+    mat = _new_material("M_Rain")
+    if not mat:
+        return
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    col = _node(mat, unreal.MaterialExpressionConstant3Vector, -500, 0)
+    col.set_editor_property("constant", unreal.LinearColor(0.75, 0.85, 1.0, 1.0))
+    lib.connect_material_property(col, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(_const(mat, 0.16, -500, 200), "", unreal.MaterialProperty.MP_OPACITY)
+    _finish(mat, "M_Rain")
+
+
+def _cdepth_at(mat, uv, probe, offset, x, y):
+    off = _node(mat, unreal.MaterialExpressionMultiply, x, y)
+    _link(probe, "InvSize", off, "A")
+    _link(_const2(mat, offset[0], offset[1], x - 200, y + 40), "", off, "B")
+    add = _node(mat, unreal.MaterialExpressionAdd, x + 160, y)
+    _link(uv, "", add, "A")
+    _link(off, "", add, "B")
+    st = _node(mat, unreal.MaterialExpressionSceneTexture, x + 320, y)
+    st.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_CUSTOM_DEPTH)
+    _link(add, "", st, "Coordinates")
+    mask = _node(mat, unreal.MaterialExpressionComponentMask, x + 480, y)
+    mask.set_editor_property("r", True)
+    for ch in ("g", "b", "a"):
+        mask.set_editor_property(ch, False)
+    _link(st, "Color", mask, "")
+    return mask
+
+
 def _depth_at(mat, uv, inv_size_src, offset, x, y):
     """SceneDepth sampled at uv + inv_size * offset (offset is a 2-vector const)."""
     off = _node(mat, unreal.MaterialExpressionMultiply, x, y)
@@ -240,7 +272,34 @@ def make_ink_outline():
     soft = _node(mat, unreal.MaterialExpressionMultiply, 800, 500)
     _link(ink, "", soft, "A")
     _link(_const(mat, 0.7, 650, 620), "", soft, "B")  # soft: lines never reach full black
-    _link(soft, "", final, "Alpha")
+
+    # only fighters get outlines: the mask is on where custom depth (hero, enemies, bosses) is within 4 px
+    cprobe = _node(mat, unreal.MaterialExpressionSceneTexture, -1800, 2700)
+    cprobe.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_CUSTOM_DEPTH)
+    cmin = None
+    for i, off in enumerate(((0.0, 0.0), (4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0), (3.0, 3.0), (-3.0, -3.0), (3.0, -3.0), (-3.0, 3.0))):
+        c = _cdepth_at(mat, uv, cprobe, off, -1500, 2700 + i * 260)
+        if cmin is None:
+            cmin = c
+        else:
+            m = _node(mat, unreal.MaterialExpressionMin, -900, 2700 + i * 260)
+            _link(cmin, "", m, "A")
+            _link(c, "", m, "B")
+            cmin = m
+    cm1 = _node(mat, unreal.MaterialExpressionSubtract, -700, 2700)
+    _link(_const(mat, 20000.0, -900, 2600), "", cm1, "A")
+    _link(cmin, "", cm1, "B")
+    cm2 = _node(mat, unreal.MaterialExpressionSaturate, -500, 2700)
+    _link(cm1, "", cm2, "")
+    cm3 = _node(mat, unreal.MaterialExpressionSaturate, -300, 2700)
+    cm4 = _node(mat, unreal.MaterialExpressionMultiply, -500, 2900)
+    _link(cm1, "", cm4, "A")
+    _link(_const(mat, 0.01, -700, 2900), "", cm4, "B")
+    _link(cm4, "", cm3, "")
+    gated = _node(mat, unreal.MaterialExpressionMultiply, 950, 500)
+    _link(soft, "", gated, "A")
+    _link(cm3, "", gated, "B")
+    _link(gated, "", final, "Alpha")
     lib.connect_material_property(final, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     _finish(mat, "PP_InkOutline")

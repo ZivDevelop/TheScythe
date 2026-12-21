@@ -480,9 +480,9 @@ void AScytheHUD::DrawBossBar(UScytheDirector* D)
 
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
-	const float BarW = FMath::Min(900.f, W * 0.6f);
+	const float BarW = FMath::Min(760.f, W * 0.42f);
 	const float X = (W - BarW) * 0.5f;
-	const float Y = H - 96.f;
+	const float Y = H * 0.085f + 22.f; // top centre: never collides with the player's bars
 	const float Ratio = B->GetHealthRatio();
 
 	BossGhost = FMath::FInterpTo(BossGhost, Ratio, Dt, 2.2f);
@@ -644,7 +644,10 @@ void AScytheHUD::DrawEnemies(AScythePlayer* P)
 		if (!E || E->IsDead()) continue;
 		const float HalfH = E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		const bool bHeavy = E->GetMaxHealth() >= 1500.f;
-		const FVector Head = E->GetActorLocation() + FVector(0.f, 0.f, HalfH + 60.f);
+		// just above the visible body: top of the actor bounds, not a fixed guess
+		FVector BoundsOrigin, BoundsExtent;
+		E->GetActorBounds(true, BoundsOrigin, BoundsExtent);
+		const FVector Head = FVector(BoundsOrigin.X, BoundsOrigin.Y, BoundsOrigin.Z + BoundsExtent.Z + 18.f);
 		FVector2D S;
 		if (!PC->ProjectWorldLocationToScreen(Head, S)) continue;
 		const float Dist = FVector::Dist(E->GetActorLocation(), P->GetActorLocation());
@@ -653,7 +656,7 @@ void AScytheHUD::DrawEnemies(AScythePlayer* P)
 		if (!E->IsBoss() && (E->GetHealthRatio() < 0.999f || bHeavy))
 		{
 			const float W = bHeavy ? 120.f : 60.f;
-			Bar(S.X - W * 0.5f, S.Y, W, 6.f, E->GetHealthRatio(), BrightBlood, Ink);
+			Bar(S.X - W * 0.5f, S.Y, W, 5.f, E->GetHealthRatio(), BrightBlood, Ink);
 		}
 		if (E->IsTelegraphing())
 		{
@@ -696,30 +699,30 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 
 	// ---- bottom-left: health + blood, two plain bars ----
 	const float BarW = FMath::Min(440.f * Res, W * 0.3f);
-	const float HpY = H - 78.f * Res;
-	Bar(Pad, HpY, BarW, 16.f * Res, P->Health / P->MaxHealth, FLinearColor(0.85f, 0.12f, 0.16f, 1.f), Ink);
-	Txt(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->Health)), Pad, HpY - 22.f * Res, Bone, 0.95f, false);
+	const float HpY = H - 96.f * Res;
+	Bar(Pad, HpY, BarW, 14.f * Res, P->Health / P->MaxHealth, FLinearColor(0.85f, 0.12f, 0.16f, 1.f), Ink);
+	Txt(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->Health)), Pad, HpY - 34.f * Res, Bone, 0.9f, false);
 
 	const FLinearColor BloodFill = P->bHybrid ? FLinearColor(1.f, 0.5f, 0.1f, 1.f) : FLinearColor(0.78f, 0.1f, 0.45f, 1.f);
-	const float BloodY = H - 46.f * Res;
+	const float BloodY = H - 62.f * Res;
 	Bar(Pad, BloodY, BarW * 0.75f, 9.f * Res, P->Blood / P->MaxBlood, BloodFill, Ink);
 	if (P->NeedBloodFlash > 0.f)
 	{
 		DrawRect(FLinearColor(1.f, 0.2f, 0.2f, P->NeedBloodFlash * 0.5f), Pad, BloodY, BarW * 0.75f, 9.f * Res);
 	}
 	// key hints sit right of the blood bar and only light up when affordable
-	const float HintX = Pad + BarW * 0.75f + 14.f * Res;
+	const float HintX = Pad + BarW * 0.75f + 24.f * Res;
 	auto Hint = [&](const TCHAR* Key, float Cost, float X)
 	{
 		const bool bOk = P->Blood >= Cost;
-		Txt(Key, X, BloodY - 6.f * Res, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.55f), 0.85f, false);
+		Txt(Key, X, BloodY - 3.f * Res, bOk ? Bone : FLinearColor(0.6f, 0.6f, 0.65f, 0.55f), 0.8f, false);
 	};
 	Hint(bUsingPad ? TEXT("Y") : TEXT("E"), AScythePlayer::HybridCost, HintX);
-	Hint(bUsingPad ? TEXT("B") : TEXT("Q"), AScythePlayer::HealCost, HintX + 30.f * Res);
-	Hint(bUsingPad ? TEXT("L2") : TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 60.f * Res);
+	Hint(bUsingPad ? TEXT("B") : TEXT("Q"), AScythePlayer::HealCost, HintX + 44.f * Res);
+	Hint(bUsingPad ? TEXT("L2") : TEXT("RMB"), AScythePlayer::ChargeCost, HintX + 88.f * Res);
 	if (P->bHybrid)
 	{
-		Bar(Pad, BloodY + 20.f * Res, BarW * 0.75f, 5.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
+		Bar(Pad, BloodY + 22.f * Res, BarW * 0.75f, 5.f * Res, P->HybridTimeLeft / 12.f, FLinearColor(1.f, 0.6f, 0.15f, 1.f), Ink);
 	}
 
 	// ---- right: rank letter + combo, nothing else ----
@@ -727,10 +730,10 @@ void AScytheHUD::DrawPlayerHud(AScythePlayer* P, UScytheDirector* D, float T)
 	const float RY = H * 0.2f;
 	const float Shake = P->GetRankIndex() >= 4 ? FMath::Sin(T * 40.f) * 2.f : 0.f;
 	Txt(P->GetRankName(), RX + Shake, RY, FLinearColor(1.f, 0.82f, 0.25f, 0.9f), 2.0f, true, Big);
-	Bar(RX - 30.f * Res, RY + 38.f * Res, 60.f * Res, 5.f * Res, P->GetRankProgress(), FLinearColor(1.f, 0.82f, 0.25f, 1.f), Ink);
+	Bar(RX - 30.f * Res, RY + 62.f * Res, 60.f * Res, 4.f * Res, P->GetRankProgress(), FLinearColor(1.f, 0.82f, 0.25f, 1.f), Ink);
 	if (P->Combo > 1)
 	{
-		Txt(FString::Printf(TEXT("%d HITS"), P->Combo), RX, RY + 78.f * Res, Bone, 1.0f, true, Big);
+		Txt(FString::Printf(TEXT("%d HITS"), P->Combo), RX, RY + 96.f * Res, Bone, 1.0f, true, Big);
 	}
 
 	// ---- top: stage on the left, run info on the right ----
@@ -785,13 +788,13 @@ void AScytheHUD::DrawBanner(UScytheDirector* D, AScythePlayer* P)
 	if (D->BannerTitle.IsEmpty()) return;
 	const bool bHold = D->bUpgradePending;
 	const float In = FMath::Clamp(D->BannerAge / 0.25f, 0.f, 1.f);
-	const float Out = bHold ? 1.f : FMath::Clamp((4.f - D->BannerAge) / 0.8f, 0.f, 1.f);
+	const float Out = bHold ? 1.f : FMath::Clamp((2.2f - D->BannerAge) / 0.5f, 0.f, 1.f);
 	const float Fade = In * Out;
 	if (Fade <= 0.f) return;
 
-	Txt(D->BannerTitle, W * 0.5f, H * 0.2f, FLinearColor(0.95f, 0.05f, 0.08f, Fade), 3.2f, true, Big);
+	Txt(D->BannerTitle, W * 0.5f, H * 0.1f, FLinearColor(0.95f, 0.05f, 0.08f, Fade * 0.9f), 1.7f, true, Big);
 	if (!D->BannerSub.IsEmpty())
 	{
-		Txt(D->BannerSub, W * 0.5f, H * 0.2f + 70.f, FLinearColor(0.93f, 0.9f, 0.82f, Fade), 1.2f, true);
+		Txt(D->BannerSub, W * 0.5f, H * 0.1f + 44.f, FLinearColor(0.93f, 0.9f, 0.82f, Fade * 0.85f), 1.0f, true);
 	}
 }

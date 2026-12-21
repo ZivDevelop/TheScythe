@@ -169,6 +169,8 @@ private:
 	TObjectPtr<UAudioComponent> RainComp;
 	FName CurrentMusic;
 	void UpdateAudio(float Dt);
+	void MarkOutlined(float Dt);
+	float MarkTimer = 0.f;
 	void SetMusic(const TCHAR* Name);
 
 	TArray<uint8> Queue;

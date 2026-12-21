@@ -664,16 +664,19 @@ void AScytheArena::BuildAlley(const FScytheStageDef& Def)
 // Outdoor areas only: a light curtain of thin streaks around the camera. Faint on purpose; it must never hide a fighter.
 void AScytheArena::SetupRain()
 {
-	RainISM = Batch(TEXT("Cube"), FLinearColor(0.55f, 0.68f, 0.9f) * 0.5f, true);
+	RainISM = Batch(TEXT("Cube"), FLinearColor(0.6f, 0.7f, 0.9f), false);
 	if (!RainISM) return;
 	RainISM->SetCastShadow(false);
+	// translucent unlit streaks: they do not write depth or normals, so the ink pass leaves them alone
+	if (UMaterialInterface* RainMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rain.M_Rain"))) RainISM->SetMaterial(0, RainMat);
+	else { RainISM->SetVisibility(false); RainISM = nullptr; return; }
 	FRandomStream R(777);
 	RainPos.Reset();
 	for (int32 i = 0; i < 180; ++i)
 	{
 		const FVector P = Origin + FVector(R.FRandRange(-1200.f, 1200.f), R.FRandRange(-1200.f, 1200.f), R.FRandRange(0.f, 1500.f));
 		RainPos.Add(P);
-		Inst(RainISM, P, FVector(0.012f * 50.f, 0.012f * 50.f, 45.f));
+		Inst(RainISM, P, FVector(0.6f, 0.6f, 45.f));
 	}
 }
 
@@ -1027,6 +1030,8 @@ void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
 
 	AddLight(FVector(0, 0, 900.f), FLinearColor(0.35f, 0.4f, 0.9f), 120000.f, 3600.f);
 	AddLight(FVector(-Hf + 200.f, 0, 400.f), Red, 60000.f, 2400.f);
+	// night sky lid: nothing daytime-blue may show between the skyline blocks
+	Part(TEXT("Cube"), FVector(0, 0, 2300.f), FVector(Hf + 1400.f, Hf + 1400.f, 40.f), FRotator::ZeroRotator, FLinearColor(0.004f, 0.006f, 0.016f), false);
 	AddLight(FVector(Hf - 300.f, 0, 400.f), Cyan, 40000.f, 2400.f);
 	SetupRain();
 }
