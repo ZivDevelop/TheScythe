@@ -292,7 +292,72 @@ def build_leechqueen():
     return arm, body, parts, mat
 
 
-BUILDERS = {"leechqueen": build_leechqueen, "stitchmouth": build_stitchmouth, "hookcrawler": build_hookcrawler, "bellbrute": build_bellbrute}
+def build_gallows():
+    """4th devil: a plank-masked executioner. Base Tribal (row 18); mask nailed shut, hooked hands, noose."""
+    L.reset()
+    arm, meshes = L.import_base("Big/FBX/Tribal.fbx")
+    body = max(meshes, key=lambda m: len(m.data.vertices))
+    L.UV_NAME = body.data.uv_layers[0].name
+    for m in meshes:
+        if m is not body: L.drop(m)
+    pal = {0: L.srgb("#0b0b0d"), 1: L.srgb("#cfc6b2"), 2: L.srgb("#2a1a26"), 3: L.srgb("#14090d"), 4: L.srgb("#7d1d22")}
+    img = L.build_atlas(OUT + "/T_Gallows.png", None, pal, EXTRA, 18)
+    mat = L.make_material("M_Gallows", img)
+    body.data.materials.clear(); body.data.materials.append(mat)
+    me = body.data
+    # --- reshape: taller, narrower torso, long arms, mask stretched into a plank
+    L.grow(body, ["UpperLeg.L", "UpperLeg.R", "LowerLeg.L", "LowerLeg.R"], (0.9, 0.9, 1.25), (0, 0, 0.0))
+    L.grow(body, ["Torso", "Abdomen"], (0.85, 0.8, 1.2), (0, 0.1, 1.3))
+    L.shift(body, ["Head", "Neck"], (0, 0, 0.35))
+    L.grow(body, ["Head"], (0.85, 0.8, 1.05), (0, -0.2, 2.6))
+    L.grow_arms(body, (1.35, 0.85, 0.85))
+    L.reshape_eyes(body, {(0, 18)}, sz=0.35, sx=0.55, tilt=0.35)
+    def centre(names, side):
+        w = L.weights_for(body, names)
+        vs = [v.co for v in me.vertices if w[v.index] > 0.3 and v.co.x * side > 0]
+        return sum(vs, Vector()) / max(1, len(vs))
+    hw = L.weights_for(body, ["Head"])
+    hv = [v.co for v in me.vertices if hw[v.index] > 0.6]
+    top = max(c.z for c in hv); bot = min(c.z for c in hv); front = min(c.y for c in hv)
+    print("GALLOWS head z", round(bot, 2), round(top, 2), "front", round(front, 2))
+    parts = []
+    zc = (top + bot) / 2
+    # --- nails and cracks across the mask: a ring of rusted nail heads, two long splits, a barred mouth
+    for k in range(7):
+        a = k / 6.0
+        parts.append(L.tube("nail", [(-0.5 + a * 1.0, front - 0.02, top - 0.16), (-0.5 + a * 1.0, front - 0.17, top - 0.16 + 0.03 * math.sin(k))], [0.045, 0.01], "Head", RUST, mat, sides=5))
+    for k in range(5):
+        z = zc - 0.55 - 0.1 * k
+        parts.append(L.tube("bar", [(-0.4, front - 0.03, z), (0.4, front - 0.03, z + 0.02 * (k % 2))], [0.035, 0.035], "Head", IRON, mat, sides=5))
+    parts.append(L.tube("split_a", [(0.0, front - 0.02, top - 0.05), (-0.08, front - 0.03, zc + 0.3), (0.05, front - 0.03, zc - 0.05)], [0.03, 0.025, 0.012], "Head", INK, mat, sides=4))
+    parts.append(L.tube("split_b", [(0.38, front - 0.02, zc + 0.5), (0.25, front - 0.03, zc + 0.2)], [0.025, 0.01], "Head", INK, mat, sides=4))
+    for sx in (-1, 1):
+        parts.append(L.blob("eyeglow", (sx * 0.27, front - 0.04, zc + 0.12), (0.17, 0.04, 0.06), "Head", GLOW, mat, rot=(0, sx * -0.45, 0)))
+    # --- horn-like iron spikes crowning the plank and a hanging noose
+    for i, x in enumerate((-0.45, -0.2, 0.0, 0.2, 0.45)):
+        h = 0.55 if i == 2 else (0.35 if i % 2 else 0.45)
+        parts.append(L.horn("crown", L.bez((x, -0.1, top - 0.05), (x * 1.2, -0.12, top + h * 0.6), (x * 1.5, -0.08, top + h), 10), 0.07, "Head", IRON, mat, ridges=4))
+    parts.append(L.tube("noose", L.bez((-0.58, -0.05, bot + 0.1), (0, -0.68, bot - 0.15), (0.58, -0.05, bot + 0.1), 14), 0.085, "Head", RUST, mat, sides=6))
+    parts.append(L.tube("rope_down", [(0.5, -0.2, bot), (0.78, -0.25, bot - 0.9), (0.62, -0.3, bot - 1.7)], [0.06, 0.055, 0.04], "Torso", RUST, mat, sides=6))
+    # --- hooks for hands, chained shackles
+    for s in (1, -1):
+        sd = "L" if s > 0 else "R"
+        b = "LowerArm." + sd
+        h = centre([n + "." + sd for n in L.HAND_BONES], s)
+        print("GALLOWS hand", s, tuple(round(c, 2) for c in h))
+        parts.append(L.tube("hook", L.bez((h.x, h.y, h.z + 0.1), (h.x + s * 0.32, h.y, h.z - 0.45), (h.x + s * 0.02, h.y, h.z - 0.95), 14), 0.12, b, IRON, mat, sides=6))
+        parts.append(L.tube("hooktip", [(h.x + s * 0.02, h.y, h.z - 0.95), (h.x - s * 0.14, h.y, h.z - 1.25)], [0.065, 0.004], b, BONE, mat, sides=5))
+        parts.append(L.tube("shackle", [(h.x - s * 0.3, h.y, h.z + 0.1), (h.x - s * 0.05, h.y, h.z + 0.1)], [0.22, 0.22], b, IRON, mat, sides=10))
+        parts.append(L.tube("chain", L.bez((h.x - s * 0.15, h.y, h.z - 0.1), (h.x - s * 0.15, h.y + 0.25, h.z - 0.7), (h.x - s * 0.4, h.y, h.z - 1.2), 8), 0.04, b, IRON, mat, sides=4))
+    # --- exposed ribs and spine blades
+    for z in (1.5, 1.68, 1.86):
+        parts.append(L.tube("rib", L.bez((-0.3, -0.4, z), (0, -0.56, z - 0.04), (0.3, -0.4, z), 10), 0.04, "Torso", BONE, mat, sides=5))
+    for k, x in enumerate((-0.22, 0.0, 0.22)):
+        parts.append(L.tube("spikeback", [(x, 0.56, 1.3 + 0.3 * k), (x, 0.95, 1.4 + 0.33 * k)], [0.08, 0.006], "Torso", BONE, mat, sides=5))
+    return arm, body, parts, mat
+
+
+BUILDERS = {"gallows": build_gallows, "leechqueen": build_leechqueen, "stitchmouth": build_stitchmouth, "hookcrawler": build_hookcrawler, "bellbrute": build_bellbrute}
 arm, body, parts, mat = BUILDERS[NAME]()
 L.join_into(body, parts)
 body.name = NAME + "_body"

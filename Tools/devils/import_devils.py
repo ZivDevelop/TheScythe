@@ -2,7 +2,7 @@
 # built by build_devil.py, and creates one lit material per devil.
 import unreal, os
 SRC = r"C:/Users/ziv27/Documents/Unreal Projects/TheScythe/SourceAssets/Devils"
-DEVILS = {"stitchmouth": "StitchMouth", "hookcrawler": "HookCrawler", "bellbrute": "BellBrute", "leechqueen": "LeechQueen"}
+DEVILS = {"stitchmouth": "StitchMouth", "hookcrawler": "HookCrawler", "bellbrute": "BellBrute", "leechqueen": "LeechQueen", "gallows": "Gallows"}
 ONLY = os.environ.get("DEVIL_ONLY")
 CLIPS = ["Walk", "Run", "Punch", "HitReact", "Death", "Jump", "Duck"]
 at = unreal.AssetToolsHelpers.get_asset_tools()

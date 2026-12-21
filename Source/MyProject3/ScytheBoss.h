@@ -203,6 +203,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QDuck;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> QCur;
 	FVector MeshBaseLoc = FVector::ZeroVector;
+	FVector MeshBaseScale = FVector::OneVector;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RageMat;
+	bool bRaged = false;
+	float RageScale = 1.f;
 
 	// procedural animation state
 	float ArmPitchL = 0.f;

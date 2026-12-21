@@ -113,6 +113,7 @@ public:
 	float CaptureYaw = 0.f;        // capture mode: orbit the camera this many degrees around the fight
 	float CapturePitch = -8.f;
 	bool ScriptParry = false;      // capture mode: press the parry key once on the next tick
+	bool ScriptDodge = false;      // capture mode: press the dodge key once on the next tick
 
 	static constexpr float HybridCost = 50.f;
 	static constexpr float HealCost = 40.f;
@@ -178,6 +179,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimCharge;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimPower;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimParry;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimHurt;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimDodge;
+	float HurtAnimTimer = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockEnter;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockHold;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> AnimBlockHit;

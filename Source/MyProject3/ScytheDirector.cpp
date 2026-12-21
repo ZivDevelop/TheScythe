@@ -1419,7 +1419,7 @@ void UScytheDirector::RunCapture()
 			if (Name == TEXT("dodge")) { P->bBotCanAttack = false; P->bBotCanParry = false; }
 			if (Name == TEXT("parry")) { P->bBotCanAttack = false; P->bBotCanDodge = false; P->BotParryChance = 1.f; }
 			if (Name == TEXT("block")) { P->bBotCanAttack = false; P->bBotCanDodge = false; P->bBotCanParry = false; P->bBotBlock = true; }
-			if (Name == TEXT("boss")) BeginBossIntro();
+			if (Name == TEXT("boss") || Name == TEXT("phase2")) BeginBossIntro();
 			else
 			{
 				// close, slightly orbited camera so the hero's body reads; lone enemy for the defensive moves
@@ -1460,6 +1460,8 @@ void UScytheDirector::RunCapture()
 					LastStep = Step;
 					const float TT = Local;
 					if (Name == TEXT("move_parry") && FMath::Abs(TT - 0.6f) < 0.05f) P->ScriptParry = true;
+					if (Name == TEXT("move_hurt") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.9f) < 0.05f)) P->TakeDamage(500.f, FDamageEvent(), nullptr, nullptr);
+					if (Name == TEXT("move_dodge") && (FMath::Abs(TT - 0.6f) < 0.05f || FMath::Abs(TT - 1.8f) < 0.05f)) P->ScriptDodge = true;
 					if (Name == TEXT("move_block"))
 					{
 						if (FMath::Abs(TT - 0.6f) < 0.05f) { P->ScriptParry = true; P->BotBlockHold = 2.4f; }
@@ -1467,6 +1469,11 @@ void UScytheDirector::RunCapture()
 					}
 				}
 			}
+				else if (Name == TEXT("school") || Name == TEXT("roof"))
+				{
+					static bool bGone = false;
+					if (!bGone && RecT > 0.3f) { bGone = true; EnterStage(Name == TEXT("school") ? 1 : 2); }
+				}
 				else if (Name == TEXT("doors"))
 				{
 					// run-loop shot: wave clears -> blessing cards -> door choice
@@ -1485,17 +1492,18 @@ void UScytheDirector::RunCapture()
 					AScytheArena* A = Arena.Get();
 					const FVector O = A ? A->GetOrigin() : FVector::ZeroVector;
 					P->SetActorHiddenInGame(true);
+					P->bFrozen = true; // the bot must not steer the camera: the roster stands in a fixed view
 					P->bBotCanAttack = P->bBotCanDodge = P->bBotCanParry = false;
 					if (!bPlaced)
 					{
 						bPlaced = true;
 						for (TActorIterator<AScytheFoe> It(GetWorld()); It; ++It) { It->SetActorTickEnabled(false); It->SetActorHiddenInGame(true); It->SetActorEnableCollision(false); It->SetActorLocation(FVector(0.f, 0.f, -9000.f)); }
-						const uint8 Types[3] = { ScytheEnemyType::Grunt, ScytheEnemyType::Lunger, ScytheEnemyType::Brute };
-						for (int32 k = 0; k < 3; ++k)
+						const uint8 Types[4] = { ScytheEnemyType::Grunt, ScytheEnemyType::Lunger, ScytheEnemyType::Brute, ScytheEnemyType::Devil };
+						for (int32 k = 0; k < 4; ++k)
 						{
 							TSet<AScytheEnemy*> Before;
 							for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It) Before.Add(*It);
-							SpawnEnemyAt(Types[k], O + FVector(120.f, (k - 1.f) * 250.f, 0.f));
+							SpawnEnemyAt(Types[k], O + FVector(120.f, (k - 1.5f) * 250.f, 0.f));
 							for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It) if (!Before.Contains(*It)) RosterDevils.Add(*It);
 						}
 					}
@@ -1503,29 +1511,29 @@ void UScytheDirector::RunCapture()
 					for (TActorIterator<AScytheEnemy> It(GetWorld()); It; ++It) if (!RosterDevils.Contains(*It) && !It->IsDead()) It->Destroy();
 					P->SetActorLocation(FVector(O.X - 430.f, O.Y, P->GetActorLocation().Z));
 					// devils stand in a row on the floor at fixed screen positions (deprojected through the live camera)
-					static float GroundZ[3] = { 0.f, 0.f, 0.f };
+					static float GroundZ[4] = { 0.f, 0.f, 0.f, 0.f };
 					int32 VX = 0, VY = 0;
 					if (PC) PC->GetViewportSize(VX, VY);
-					const float ScreenX[3] = { 0.24f, 0.52f, 0.80f };
+					const float ScreenX[4] = { 0.14f, 0.38f, 0.62f, 0.86f };
 					const float CamYaw = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
 					int32 Slot = 0;
 					for (const TWeakObjectPtr<AScytheEnemy>& RW : RosterDevils)
 					{
 						AScytheEnemy* It = RW.Get();
-						if (!It || Slot > 2) continue;
+						if (!It || Slot > 3) continue;
 						if (GroundZ[Slot] == 0.f) GroundZ[Slot] = It->GetActorLocation().Z;
 						FVector Loc = It->GetActorLocation();
-						FVector WP, WD;
-						if (PC && VX > 0 && PC->DeprojectScreenPositionToWorld(ScreenX[Slot] * VX, 0.74f * VY, WP, WD) && WD.Z < -0.02f)
+						if (PC && PC->PlayerCameraManager)
 						{
-							float T = (0.f + A->GetOrigin().Z - WP.Z) / WD.Z;
-							T = FMath::Clamp(T, 380.f, 1500.f);
-							Loc = WP + WD * T;
+							// a straight row in front of the camera, spaced evenly, on the floor
+							const FVector CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+							const FRotator Yaw(0.f, CamYaw, 0.f);
+							Loc = CamLoc + Yaw.Vector() * 640.f + FRotationMatrix(Yaw).GetScaledAxis(EAxis::Y) * ((Slot - 1.5f) * 285.f);
 						}
 						Loc.Z = GroundZ[Slot];
 						It->SetActorTickEnabled(false);
 						{
-							static int32 LastDemo[3] = { -1, -1, -1 };
+							static int32 LastDemo[4] = { -1, -1, -1, -1 };
 							const int32 Which = (static_cast<int32>(RecT / 1.4f) + Slot) % 4;
 							if (Which != LastDemo[Slot]) { LastDemo[Slot] = Which; It->DemoAnim(Which); }
 						}
@@ -1534,13 +1542,13 @@ void UScytheDirector::RunCapture()
 							It->SetActorLocation(Loc);
 							It->SetActorRotation(FRotator(0.f, CamYaw + 180.f, 0.f));
 						}
-						if (Slot == 1 && !bKeyLit && RecT > 2.2f)
+						if (Slot == 1 && !bKeyLit && RecT > 1.0f)
 						{
 							bKeyLit = true;
 							FActorSpawnParameters KS; KS.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-							if (APointLight* KL = GetWorld()->SpawnActor<APointLight>(APointLight::StaticClass(), Loc + FVector(-260.f, 0.f, 320.f), FRotator::ZeroRotator, KS))
+							if (APointLight* KL = GetWorld()->SpawnActor<APointLight>(APointLight::StaticClass(), Loc + FVector(-380.f, 140.f, 300.f), FRotator::ZeroRotator, KS))
 							{
-								if (UPointLightComponent* KC = Cast<UPointLightComponent>(KL->GetLightComponent())) { KC->SetIntensity(20000.f); KC->SetLightColor(FLinearColor(1.f, 0.78f, 0.58f)); KC->SetAttenuationRadius(900.f); KC->SetCastShadows(false); }
+								if (UPointLightComponent* KC = Cast<UPointLightComponent>(KL->GetLightComponent())) { KC->SetIntensity(70000.f); KC->SetLightColor(FLinearColor(1.f, 0.78f, 0.58f)); KC->SetAttenuationRadius(1500.f); KC->SetCastShadows(false); }
 							}
 						}
 						++Slot;
@@ -1569,8 +1577,19 @@ void UScytheDirector::RunCapture()
 			if (ActFirst < 0) ActFirst = NextFrame;
 			if (ActLast < 0 || NextFrame - ActLast < 25) ActLast = NextFrame; // first burst of action only
 		}
+		if (Name == TEXT("phase2"))
+		{
+			// skip to the transformation: drop the queen just above her phase line, then land one blow
+			static bool bDone = false;
+			if (!bDone && RecT > 3.5f && Boss.IsValid() && P)
+			{
+				bDone = true;
+				const float ToLine = Boss->GetMaxHealth() * (Boss->GetHealthRatio() - 0.49f);
+				Boss->ReceiveHit(FMath::Max(ToLine, 1.f), FVector::ZeroVector, true, P);
+			}
+		}
 		Rec();
-		const float Dur = Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
+		const float Dur = (Name == TEXT("school") || Name == TEXT("roof")) ? 11.f : Name == TEXT("phase2") ? 14.f : Name == TEXT("boss") ? 16.f : Name == TEXT("move_parry") ? 9.f : Name == TEXT("move_block") ? 13.f : Name == TEXT("move_hurt") ? 9.f : Name == TEXT("move_dodge") ? 9.f : (Name == TEXT("charge") || Name == TEXT("devils") ? 7.f : 12.f);
 		if (RecT > Dur) Finish();
 		return;
 	}

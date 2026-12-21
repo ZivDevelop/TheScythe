@@ -78,7 +78,7 @@ void AScytheEnemy::Configure(uint8 InType, int32 InWave)
 	case ScytheEnemyType::Devil:
 		MaxHealth = 7500.f * HpScale; Damage = 1300.f * DmgScale; MoveSpeed = 330.f;
 		AttackRange = 380.f; EngageRange = 420.f; WindupTime = 0.8f; StrikeTime = 0.6f; RecoverTime = 0.8f;
-		MaxPoise = 260.f; Scale = FVector(1.7f, 1.7f, 1.6f); bSlam = true;
+		MaxPoise = 260.f; Scale = FVector(2.0f, 2.0f, 1.95f); bSlam = true;
 		break;
 	default: // Grunt
 		MaxHealth = 380.f * HpScale; Damage = 340.f * DmgScale; MoveSpeed = 380.f;
@@ -118,8 +118,8 @@ void AScytheEnemy::LoadAssets()
 	switch (Type)
 	{
 	case ScytheEnemyType::Lunger: Nice = TEXT("HookCrawler"); break;
-	case ScytheEnemyType::Brute:
-	case ScytheEnemyType::Devil: Nice = TEXT("BellBrute"); break;
+	case ScytheEnemyType::Brute: Nice = TEXT("BellBrute"); break;
+	case ScytheEnemyType::Devil: Nice = TEXT("Gallows"); break;
 	default: break;
 	}
 	const FString Dir = FString::Printf(TEXT("/Game/Devils/%s/"), Nice);

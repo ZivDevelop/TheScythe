@@ -139,8 +139,8 @@ AScytheArena* AScytheArena::Build(UWorld* World, int32 StageIndex)
 		if (S) S->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
 	};
 	Solid(A->Box(FVector(0, 0, -50), FVector(A->Half + 400.f, A->Half + 400.f, 50), Def.FloorColor, true));
-	const bool bOpen = (Def.Layout == 4);
-	const bool bAlley = (Def.Layout == 0);
+	const bool bOpen = (Def.Layout == 4 || Def.Layout == 2);
+	const bool bAlley = (Def.Layout == 0 || Def.Layout == 1);
 	const float WallHalfH = bAlley ? 1000.f : 450.f;
 	const float WallMidZ = bAlley ? 950.f : 400.f;
 	const FVector WallExt(A->Half + 100.f, 60.f, WallHalfH);
@@ -169,30 +169,14 @@ void AScytheArena::Layout(int32 L, const FScytheStageDef& Def)
 		BuildAlley(Def);
 		break;
 	}
-	case 1: // Blood Canal: red channel through the middle, railings
+	case 1: // Dead School: moonlit hall of lockers, desks and a scrawled blackboard
 	{
-		Box(FVector(0, 0, 4), FVector(Half - 100.f, 330.f, 4), FLinearColor(1.2f, 0.02f, 0.04f), false, true);
-		for (int32 i = -3; i <= 3; ++i)
-		{
-			Box(FVector(i * 480.f, 360.f, 60), FVector(10, 10, 60), Def.WallColor, true);
-			Box(FVector(i * 480.f, -360.f, 60), FVector(10, 10, 60), Def.WallColor, true);
-		}
-		AddLight(FVector(0, 0, 350), Light, 90000.f, 2600.f);
-		AddLight(FVector(-1000.f, 0, 300), Light, 50000.f, 1800.f);
-		AddLight(FVector(1000.f, 0, 300), Light, 50000.f, 1800.f);
+		BuildSchool(Def);
 		break;
 	}
-	case 2: // Cathedral: pillar ring + candles
+	case 2: // Rooftops: tar roof, parapet, city skyline glowing beyond
 	{
-		for (int32 i = 0; i < 8; ++i)
-		{
-			const float A = i * 2.f * PI / 8.f;
-			const FVector P(FMath::Cos(A) * 1150.f, FMath::Sin(A) * 1150.f, 0.f);
-			Pillar(P, 230.f, 900.f, Def.WallColor);
-			AddLight(P + FVector(0, 0, 160), Light, 28000.f, 1100.f);
-		}
-		Pillar(FVector(0, 0, 0), 700.f, 40.f, Def.WallColor);
-		AddLight(FVector(0, 0, 500), FLinearColor(1.f, 0.3f, 0.2f), 80000.f, 2400.f);
+		BuildRooftop(Def);
 		break;
 	}
 	case 3: // Slaughterhouse: lanes and hooks
@@ -808,4 +792,224 @@ void AScytheArena::Crack(UWorld* World, const FVector& FloorLoc, float Radius, f
 			A->SetLifeSpan(Life * 0.5f);
 		}
 	}
+}
+
+
+// ============================================================ stage 2: the dead school
+
+void AScytheArena::BuildSchool(const FScytheStageDef& Def)
+{
+	FRandomStream R(4471);
+	const float Hf = Half;
+	const FLinearColor Tile(0.09f, 0.1f, 0.095f), TileDark(0.025f, 0.03f, 0.03f);
+	const FLinearColor Locker(0.05f, 0.1f, 0.09f), Wood(0.07f, 0.035f, 0.02f), Plaster(0.1f, 0.11f, 0.1f);
+	const FLinearColor Moon(0.5f, 0.65f, 1.f), Sick(0.5f, 1.f, 0.55f), BloodRed(1.f, 0.03f, 0.05f);
+
+	// checker floor, scuffed with blood and drag marks
+	UInstancedStaticMeshComponent* TA = Batch(TEXT("Cube"), Tile, false);
+	UInstancedStaticMeshComponent* TB = Batch(TEXT("Cube"), TileDark, false);
+	const float T = 300.f;
+	for (int32 i = -6; i <= 5; ++i)
+		for (int32 j = -6; j <= 5; ++j)
+			Inst(((i + j) & 1) ? TA : TB, FVector(i * T + T * 0.5f, j * T + T * 0.5f, 1.f), FVector(T * 0.5f - 1.f, T * 0.5f - 1.f, 1.f));
+	UInstancedStaticMeshComponent* Drag = Batch(TEXT("Cube"), FLinearColor(0.2f, 0.005f, 0.01f), false);
+	for (int32 i = 0; i < 9; ++i) Inst(Drag, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 2.f), FVector(R.FRandRange(150.f, 420.f), R.FRandRange(14.f, 30.f), 0.5f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+
+	// north wall: tall windows, moon beams slanting across the floor
+	UInstancedStaticMeshComponent* Frame = Batch(TEXT("Cube"), Plaster * 0.6f, false);
+	UInstancedStaticMeshComponent* Pane = Batch(TEXT("Cube"), Moon * 0.55f, true);
+	UInstancedStaticMeshComponent* Beam = Batch(TEXT("Cube"), Moon * 0.14f, true);
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const float X = -Hf + 330.f + i * 560.f;
+		Inst(Pane, FVector(X, Hf - 6.f, 560.f), FVector(110.f, 4.f, 260.f));
+		Inst(Frame, FVector(X, Hf - 10.f, 560.f), FVector(8.f, 8.f, 262.f));
+		Inst(Frame, FVector(X, Hf - 10.f, 560.f), FVector(112.f, 8.f, 8.f));
+		Inst(Frame, FVector(X - 112.f, Hf - 10.f, 560.f), FVector(6.f, 8.f, 264.f));
+		Inst(Frame, FVector(X + 112.f, Hf - 10.f, 560.f), FVector(6.f, 8.f, 264.f));
+		// light shaft: a thin slab leaning from the window to the floor
+		Inst(Beam, FVector(X - 220.f, Hf - 480.f, 330.f), FVector(70.f, 540.f, 2.f), FRotator(35.f, 0.f, 0.f));
+	}
+	AddLight(FVector(0, Hf - 260.f, 520.f), Moon, 90000.f, 2600.f);
+
+	// south wall: lockers (some hanging open) and classroom doors with lit number plates
+	UInstancedStaticMeshComponent* Lk = Batch(TEXT("Cube"), Locker, false);
+	UInstancedStaticMeshComponent* LkDark = Batch(TEXT("Cube"), FLinearColor(0.01f, 0.012f, 0.012f), false);
+	UInstancedStaticMeshComponent* Vent = Batch(TEXT("Cube"), FLinearColor(0.02f, 0.025f, 0.03f), false);
+	for (int32 i = 0; i < 24; ++i)
+	{
+		const float X = -Hf + 90.f + i * 148.f;
+		if (i >= 9 && i <= 11) continue; // doorway
+		Inst(Lk, FVector(X, -Hf + 24.f, 170.f), FVector(60.f, 22.f, 170.f));
+		Inst(LkDark, FVector(X, -Hf + 46.f, 255.f), FVector(10.f, 2.f, 40.f)); // vents
+		Inst(Vent, FVector(X, -Hf + 47.f, 90.f), FVector(48.f, 2.f, 3.f));
+		if (R.FRand() < 0.28f) // open door slab
+			Inst(Lk, FVector(X + 40.f, -Hf + 90.f, 170.f), FVector(4.f, 52.f, 160.f), FRotator(0.f, R.FRandRange(-35.f, 35.f), 0.f));
+	}
+	Part(TEXT("Cube"), FVector(-Hf + 90.f + 10.f * 148.f, -Hf + 18.f, 190.f), FVector(150.f, 14.f, 190.f), FRotator::ZeroRotator, Wood, false);
+	Part(TEXT("Cube"), FVector(-Hf + 90.f + 10.f * 148.f, -Hf + 38.f, 395.f), FVector(60.f, 3.f, 18.f), FRotator::ZeroRotator, Sick * 0.9f, false, true);
+	AddLight(FVector(-Hf + 90.f + 10.f * 148.f, -Hf + 220.f, 330.f), Sick, 40000.f, 900.f);
+
+	// west wall: the blackboard, covered in a red scrawl
+	Part(TEXT("Cube"), FVector(-Hf + 14.f, 0.f, 330.f), FVector(10.f, 520.f, 150.f), FRotator::ZeroRotator, FLinearColor(0.01f, 0.03f, 0.022f), false);
+	Part(TEXT("Cube"), FVector(-Hf + 10.f, 0.f, 490.f), FVector(8.f, 530.f, 10.f), FRotator::ZeroRotator, Wood * 1.4f, false);
+	Part(TEXT("Cube"), FVector(-Hf + 10.f, 0.f, 170.f), FVector(8.f, 530.f, 10.f), FRotator::ZeroRotator, Wood * 1.4f, false);
+	UInstancedStaticMeshComponent* Scrawl = Batch(TEXT("Cube"), BloodRed * 0.9f, true);
+	for (int32 i = 0; i < 7; ++i)
+	{
+		const float Y = -440.f + i * 150.f + R.FRandRange(-30.f, 30.f);
+		Inst(Scrawl, FVector(-Hf + 20.f, Y, 270.f + R.FRandRange(0.f, 120.f)), FVector(3.f, R.FRandRange(40.f, 120.f), 3.5f), FRotator(R.FRandRange(-12.f, 12.f), 0.f, R.FRandRange(-18.f, 18.f)));
+		Inst(Scrawl, FVector(-Hf + 20.f, Y + 30.f, 340.f + R.FRandRange(0.f, 80.f)), FVector(3.f, 4.f, R.FRandRange(25.f, 55.f)), FRotator(0.f, 0.f, R.FRandRange(-10.f, 10.f)));
+	}
+	AddLight(FVector(-Hf + 220.f, 0.f, 260.f), BloodRed, 50000.f, 800.f);
+
+	// ceiling beams and dead fluorescent tubes, one hanging by a wire
+	UInstancedStaticMeshComponent* Beam2 = Batch(TEXT("Cube"), Plaster * 0.5f, false);
+	UInstancedStaticMeshComponent* Tube = Batch(TEXT("Cube"), Sick * 0.8f, true);
+	for (int32 i = -3; i <= 3; ++i) Inst(Beam2, FVector(i * 560.f, 0.f, 1020.f), FVector(40.f, Hf, 36.f));
+	for (int32 i = -3; i <= 3; i += 2)
+	{
+		Inst(Tube, FVector(i * 560.f, R.FRandRange(-500.f, 500.f), 960.f), FVector(10.f, 150.f, 6.f), FRotator(0.f, 0.f, i == 1 ? 18.f : 0.f));
+		AddLight(FVector(i * 560.f, 0.f, 880.f), Sick, 24000.f, 1000.f);
+	}
+
+	// desks and chairs: clusters, some overturned
+	UInstancedStaticMeshComponent* Desk = Batch(TEXT("Cube"), Wood, false);
+	UInstancedStaticMeshComponent* Leg = Batch(TEXT("Cube"), FLinearColor(0.03f, 0.03f, 0.035f), false);
+	for (int32 c = 0; c < 5; ++c)
+	{
+		const FVector Ctr(R.FRandRange(-Hf * 0.65f, Hf * 0.65f), R.FRandRange(-Hf * 0.45f, Hf * 0.45f), 0.f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const FVector P = Ctr + FVector((k % 2) * 170.f, (k / 2) * 150.f, 0.f);
+			const bool bOver = R.FRand() < 0.35f;
+			const float Yaw = R.FRandRange(-30.f, 30.f);
+			if (bOver)
+			{
+				Inst(Desk, P + FVector(0, 0, 38.f), FVector(52.f, 38.f, 4.f), FRotator(R.FRandRange(70.f, 110.f), Yaw, 0.f));
+			}
+			else
+			{
+				Inst(Desk, P + FVector(0, 0, 76.f), FVector(52.f, 38.f, 4.f), FRotator(0.f, Yaw, 0.f));
+				for (int32 lx = -1; lx <= 1; lx += 2)
+					for (int32 ly = -1; ly <= 1; ly += 2) Inst(Leg, P + FVector(lx * 44.f, ly * 30.f, 38.f), FVector(2.5f, 2.5f, 38.f));
+				Inst(Desk, P + FVector(-70.f, 0, 46.f), FVector(22.f, 22.f, 3.f), FRotator(0.f, Yaw, 0.f));
+				Inst(Desk, P + FVector(-88.f, 0, 80.f), FVector(3.f, 22.f, 30.f), FRotator(0.f, Yaw, 0.f));
+			}
+		}
+	}
+	// scattered papers glowing faintly under the moon
+	UInstancedStaticMeshComponent* Paper = Batch(TEXT("Cube"), FLinearColor(0.35f, 0.34f, 0.3f), false);
+	for (int32 i = 0; i < 40; ++i) Inst(Paper, FVector(R.FRandRange(-Hf, Hf) * 0.9f, R.FRandRange(-Hf, Hf) * 0.9f, 2.5f), FVector(11.f, 15.f, 0.3f), FRotator(0.f, R.FRandRange(0.f, 360.f), 0.f));
+	// an old piano against the east wall as a landmark, keys and all
+	Part(TEXT("Cube"), FVector(Hf - 160.f, 560.f, 70.f), FVector(70.f, 130.f, 70.f), FRotator::ZeroRotator, FLinearColor(0.012f, 0.012f, 0.015f), false);
+	Part(TEXT("Cube"), FVector(Hf - 238.f, 560.f, 100.f), FVector(10.f, 120.f, 6.f), FRotator::ZeroRotator, FLinearColor(0.5f, 0.5f, 0.45f), false);
+	AddLight(FVector(0.f, 0.f, 600.f), FLinearColor(0.45f, 0.6f, 0.9f), 50000.f, 2800.f);
+}
+
+// ============================================================ stage 3: the rooftops
+
+void AScytheArena::BuildRooftop(const FScytheStageDef& Def)
+{
+	FRandomStream R(9031);
+	const float Hf = Half;
+	const FLinearColor Tar(0.04f, 0.04f, 0.05f), Concrete(0.08f, 0.08f, 0.095f), Metal(0.03f, 0.033f, 0.04f);
+	const FLinearColor Red(1.f, 0.05f, 0.08f), Amber(1.f, 0.55f, 0.14f), Cyan(0.1f, 0.8f, 1.f);
+
+	// gravel patches and painted marks on the tar
+	UInstancedStaticMeshComponent* Patch = Batch(TEXT("Cube"), FLinearColor(0.07f, 0.07f, 0.08f), false);
+	for (int32 i = 0; i < 40; ++i) Inst(Patch, FVector(R.FRandRange(-Hf, Hf) * 0.95f, R.FRandRange(-Hf, Hf) * 0.95f, 1.f), FVector(R.FRandRange(60.f, 220.f), R.FRandRange(60.f, 220.f), 0.6f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+	UInstancedStaticMeshComponent* Paint = Batch(TEXT("Cube"), FLinearColor(0.3f, 0.26f, 0.05f), false);
+	for (int32 i = 0; i < 4; ++i) // helipad ring and cross
+	{
+		const float A = i * PI * 0.5f;
+		Inst(Paint, FVector(0, 0, 1.6f), FVector(520.f, 12.f, 0.5f), FRotator(0.f, FMath::RadiansToDegrees(A) + 45.f, 0.f));
+	}
+	for (int32 i = 0; i < 28; ++i)
+	{
+		const float A = i * 2.f * PI / 28.f;
+		Inst(Paint, FVector(FMath::Cos(A) * 480.f, FMath::Sin(A) * 480.f, 1.6f), FVector(46.f, 10.f, 0.5f), FRotator(0.f, FMath::RadiansToDegrees(A) + 90.f, 0.f));
+	}
+
+	// parapet all around, with a lit edge strip
+	UInstancedStaticMeshComponent* Para = Batch(TEXT("Cube"), Concrete, false);
+	UInstancedStaticMeshComponent* Edge = Batch(TEXT("Cube"), Red * 0.5f, true);
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		Inst(Para, FVector(0, s * (Hf + 20.f), 80.f), FVector(Hf + 80.f, 30.f, 80.f));
+		Inst(Para, FVector(s * (Hf + 20.f), 0, 80.f), FVector(30.f, Hf + 80.f, 80.f));
+		Inst(Edge, FVector(0, s * (Hf - 8.f), 166.f), FVector(Hf + 60.f, 3.f, 2.f));
+		Inst(Edge, FVector(s * (Hf - 8.f), 0, 166.f), FVector(3.f, Hf + 60.f, 2.f));
+	}
+
+	// the skyline: rings of towers beyond the edge, windows lit in warm and cold
+	UInstancedStaticMeshComponent* Tower = Batch(TEXT("Cube"), FLinearColor(0.012f, 0.014f, 0.025f), false);
+	UInstancedStaticMeshComponent* WinW = Batch(TEXT("Cube"), Amber * 0.7f, true);
+	UInstancedStaticMeshComponent* WinC = Batch(TEXT("Cube"), Cyan * 0.55f, true);
+	UInstancedStaticMeshComponent* WinR = Batch(TEXT("Cube"), Red * 0.65f, true);
+	for (int32 i = 0; i < 46; ++i)
+	{
+		const float A = i * 2.f * PI / 46.f + R.FRandRange(-0.04f, 0.04f);
+		const float D = Hf * 1.0f + R.FRandRange(700.f, 2200.f);
+		const FVector C(FMath::Cos(A) * D, FMath::Sin(A) * D, 0.f);
+		const float Hh = R.FRandRange(500.f, 2600.f), W = R.FRandRange(260.f, 520.f);
+		const FRotator Face(0.f, FMath::RadiansToDegrees(A), 0.f);
+		Inst(Tower, C + FVector(0, 0, Hh - 400.f), FVector(W, W, Hh), Face);
+		const FVector Dir = FVector(-FMath::Cos(A), -FMath::Sin(A), 0.f);
+		const FVector Side(-Dir.Y, Dir.X, 0.f);
+		for (int32 row = 0; row < 12; ++row)
+		{
+			const float Z = -300.f + row * 220.f;
+			if (Z > Hh * 2.f - 500.f) break;
+			for (int32 col = -2; col <= 2; ++col)
+			{
+				if (R.FRand() < 0.5f) continue;
+				const float Roll = R.FRand();
+				UInstancedStaticMeshComponent* Pick = Roll < 0.6f ? WinW : (Roll < 0.9f ? WinC : WinR);
+				Inst(Pick, C + Dir * (W + 3.f) + Side * (col * 90.f) + FVector(0, 0, Z + 40.f), FVector(4.f, 28.f, 40.f), Face);
+			}
+		}
+		if (R.FRand() < 0.4f) AddLight(C + FVector(0, 0, Hh * 0.5f) + Dir * 600.f, R.FRand() < 0.5f ? Red : Cyan, 30000.f, 2200.f);
+	}
+
+	// roof furniture: water tanks, AC blocks, stair housing, vents, antenna
+	UInstancedStaticMeshComponent* Tank = Batch(TEXT("Cylinder"), Metal * 2.f, false);
+	UInstancedStaticMeshComponent* Leg = Batch(TEXT("Cube"), Metal, false);
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const FVector C(k ? 1050.f : -1150.f, k ? -1100.f : 1050.f, 0.f);
+		Inst(Tank, C + FVector(0, 0, 330.f), FVector(130.f, 130.f, 120.f));
+		for (int32 lx = -1; lx <= 1; lx += 2)
+			for (int32 ly = -1; ly <= 1; ly += 2) Inst(Leg, C + FVector(lx * 95.f, ly * 95.f, 100.f), FVector(8.f, 8.f, 100.f));
+	}
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const FVector C(R.FRandRange(-Hf, Hf) * 0.82f, R.FRandRange(-Hf, Hf) * 0.82f, 0.f);
+		if (C.Size2D() < 700.f) continue;
+		const FVector Hext(R.FRandRange(60.f, 110.f), R.FRandRange(60.f, 100.f), R.FRandRange(40.f, 70.f));
+		Part(TEXT("Cube"), C + FVector(0, 0, Hext.Z), Hext, FRotator(0.f, R.FRandRange(0.f, 90.f), 0.f), Concrete * 1.3f, true);
+		Part(TEXT("Cylinder"), C + FVector(0, 0, Hext.Z * 2.f + 4.f), FVector(Hext.Y * 0.7f, Hext.Y * 0.7f, 4.f), FRotator::ZeroRotator, Metal, false);
+	}
+	// stair housing to the east with the boss door
+	Part(TEXT("Cube"), FVector(Hf - 200.f, -700.f, 190.f), FVector(160.f, 200.f, 190.f), FRotator::ZeroRotator, Concrete, true);
+	Part(TEXT("Cube"), FVector(Hf - 36.f, -700.f, 120.f), FVector(6.f, 60.f, 110.f), FRotator::ZeroRotator, FLinearColor(0.02f, 0.02f, 0.025f), false);
+	// antenna masts with blinking red lamps
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const FVector C(-300.f + k * 700.f, -Hf + 220.f + k * 80.f, 0.f);
+		Part(TEXT("Cylinder"), C + FVector(0, 0, 420.f), FVector(6.f, 6.f, 420.f), FRotator::ZeroRotator, Metal * 2.f, false);
+		Part(TEXT("Cube"), C + FVector(0, 0, 640.f), FVector(70.f, 3.f, 3.f), FRotator::ZeroRotator, Metal * 2.f, false);
+		Part(TEXT("Sphere"), C + FVector(0, 0, 850.f), FVector(10.f, 10.f, 10.f), FRotator::ZeroRotator, Red * 2.f, false, true);
+		AddLight(C + FVector(0, 0, 840.f), Red, 12000.f, 900.f);
+	}
+	// laundry line, a tarp, puddles
+	UInstancedStaticMeshComponent* Cloth = Batch(TEXT("Cube"), FLinearColor(0.2f, 0.04f, 0.05f), false);
+	Seg(Leg, FVector(-1400.f, 500.f, 210.f), FVector(-400.f, 700.f, 210.f), 2.f);
+	for (int32 i = 0; i < 6; ++i) Inst(Cloth, FVector(-1300.f + i * 160.f, 520.f + i * 30.f, 170.f), FVector(4.f, 28.f, 34.f), FRotator(0.f, 11.f, R.FRandRange(-6.f, 6.f)));
+	UInstancedStaticMeshComponent* Pud = Batch(TEXT("Cube"), FLinearColor(0.04f, 0.09f, 0.14f), true);
+	for (int32 i = 0; i < 9; ++i) Inst(Pud, FVector(R.FRandRange(-Hf, Hf) * 0.8f, R.FRandRange(-Hf, Hf) * 0.8f, 1.5f), FVector(R.FRandRange(100.f, 240.f), R.FRandRange(70.f, 160.f), 0.3f), FRotator(0.f, R.FRandRange(0.f, 180.f), 0.f));
+
+	AddLight(FVector(0, 0, 900.f), FLinearColor(0.35f, 0.4f, 0.9f), 120000.f, 3600.f);
+	AddLight(FVector(-Hf + 200.f, 0, 400.f), Red, 60000.f, 2400.f);
+	AddLight(FVector(Hf - 300.f, 0, 400.f), Cyan, 40000.f, 2400.f);
 }

@@ -767,6 +767,8 @@ bool AScytheBoss::LoadSkeletalVisuals()
 	Body->SetRelativeScale3D(FVector(S));
 	Body->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FeetZ * S));
 	MeshBaseLoc = Body->GetRelativeLocation();
+	MeshBaseScale = Body->GetRelativeScale3D();
+	RageMat = LoadObject<UMaterialInterface>(nullptr, *(Dir + TEXT("M_LeechQueenRage.M_LeechQueenRage")));
 	Body->SetVisibility(true);
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	EyeLight->SetRelativeLocation(FVector(70.f, 0.f, 70.f));
@@ -871,6 +873,28 @@ void AScytheBoss::AnimateSkeletal(float Dt)
 		break;
 	}
 	PlayQ(A, Rate, bLoop, bEnteredWindup);
+
+	// phase 2: the queen swells, her skin floods red, the ground splits
+	if (State == EBossState::PhaseChange && !bRaged && StateTime > 0.9f)
+	{
+		bRaged = true;
+		if (RageMat) for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i) GetMesh()->SetMaterial(i, RageMat);
+		const FVector Floor(GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z - 90.f * Size);
+		AScytheArena::Rubble(GetWorld(), Floor, 22, 420.f, 18.f);
+		AScytheArena::Crack(GetWorld(), Floor, 520.f, 10.f);
+		AScytheBloodDrop::Burst(GetWorld(), Floor + FVector(0, 0, 160.f), FVector::UpVector, 40, 1.8f, 1.5f);
+		FlashGlow = 1.f;
+	}
+	if (State == EBossState::PhaseChange)
+	{
+		// tremble while she grows
+		const float Shake = FMath::Sin(StateTime * 60.f) * 6.f * FMath::Clamp(StateTime / 0.9f, 0.f, 1.f);
+		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f + Shake * 0.5f, 0.f));
+	}
+	else GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	const float WantScale = bRaged ? 1.12f : 1.f;
+	RageScale = FMath::FInterpTo(RageScale, WantScale, Dt, 2.f);
+	GetMesh()->SetRelativeScale3D(MeshBaseScale * RageScale);
 
 	SinkAmt = Sink;
 	GetMesh()->SetRelativeLocation(MeshBaseLoc - FVector(0.f, 0.f, SinkAmt * 330.f));

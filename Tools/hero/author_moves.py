@@ -232,7 +232,23 @@ BLOCK_HIT = {
     5: spec(**dict(BLOCK_GUARD, torso_pitch=4, ly=-0.52, ry=-0.57)),
     9: spec(**BLOCK_GUARD),
 }
-CLIPS = {"Hero_Parry": (PARRY, 16), "Hero_Block_Enter": (BLOCK_ENTER, 8), "Hero_Block_Hold": (BLOCK_HOLD, 24), "Hero_Block_Hit": (BLOCK_HIT, 9)}
+# Hit reaction: the chest snaps back, head whips, arms fling wide, then he recovers his guard.
+HURT = {
+    0: spec(),
+    2: spec(torso_pitch=-17, torso_twist=-9, head_pitch=-16, head_yaw=7, root_dz=-0.035, lx=0.50, ly=0.06, lz=-0.34, rx=-0.62, ry=0.28, rz=-0.30),
+    5: spec(torso_pitch=-11, torso_twist=-5, head_pitch=-9, head_yaw=4, root_dz=-0.05, lx=0.42, ly=-0.05, lz=-0.44, rx=-0.55, ry=0.18, rz=-0.40),
+    10: spec(torso_pitch=2, torso_twist=0, head_pitch=0, root_dz=-0.02),
+    13: spec(),
+}
+# Dodge: sink into a low crouch with the weight forward, sickles tucked, then rise out of it.
+DODGE = {
+    0: spec(),
+    3: spec(torso_pitch=32, torso_twist=-14, head_pitch=-6, root_dz=-0.30, lx=0.24, ly=-0.12, lz=-0.40, rx=-0.34, ry=-0.02, rz=-0.34),
+    8: spec(torso_pitch=36, torso_twist=-22, head_pitch=-8, root_dz=-0.34, lx=0.22, ly=-0.10, lz=-0.38, rx=-0.32, ry=0.0, rz=-0.32),
+    12: spec(torso_pitch=14, torso_twist=-6, root_dz=-0.12),
+    15: spec(),
+}
+CLIPS = {"Hero_HitReact": (HURT, 13), "Hero_Dodge": (DODGE, 15), "Hero_Parry": (PARRY, 16), "Hero_Block_Enter": (BLOCK_ENTER, 8), "Hero_Block_Hold": (BLOCK_HOLD, 24), "Hero_Block_Hit": (BLOCK_HIT, 9)}
 
 
 # ------------------------------------------------------------------------------------------ checks

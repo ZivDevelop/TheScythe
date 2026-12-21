@@ -125,6 +125,8 @@ void AScythePlayer::LoadAssets()
 	AnimPower = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/charge/Standing_Taunt_Battlecry.Standing_Taunt_Battlecry"));
 	// Authored for this skeleton in Blender (Tools/hero/author_moves.py): both sickles stay in the hands throughout.
 	AnimParry = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Parry.Hero_Parry"));
+	AnimHurt = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_HitReact.Hero_HitReact"));
+	AnimDodge = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Dodge.Hero_Dodge"));
 	AnimBlockEnter = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Enter.Hero_Block_Enter"));
 	AnimBlockHold = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hold.Hero_Block_Hold"));
 	AnimBlockHit = ScytheAssets::Load<UAnimSequence>(TEXT("/Game/Characters/scythehybrid/Moves/Hero_Block_Hit.Hero_Block_Hit"));
@@ -146,6 +148,7 @@ void AScythePlayer::LoadAssets()
 	if (!AnimCharge) AnimCharge = AnimIdle;
 	if (!AnimPower) AnimPower = AnimIdle;
 	if (!AnimParry) AnimParry = AnimCharge;
+	if (!AnimDodge) AnimDodge = AnimFast;
 	if (!AnimBlockEnter) AnimBlockEnter = AnimCharge;
 	if (!AnimBlockHold) AnimBlockHold = AnimCharge;
 	if (!AnimBlockHit) AnimBlockHit = AnimBlockHold;
@@ -166,6 +169,11 @@ void AScythePlayer::PlayAnim(UAnimSequence* Anim, float Rate, bool bLoop, bool b
 
 void AScythePlayer::UpdateLocomotionAnim()
 {
+	if (HurtAnimTimer > 0.f && AnimHurt)
+	{
+		PlayAnim(AnimHurt, 1.f, false);
+		return;
+	}
 	const float Speed = GetVelocity().Size2D();
 	if (Speed < 30.f)
 	{
@@ -404,6 +412,7 @@ void AScythePlayer::Tick(float Dt)
 	HurtFlash = FMath::Max(0.f, HurtFlash - Dt * 1.6f);
 	NeedBloodFlash = FMath::Max(0.f, NeedBloodFlash - Dt * 2.f);
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - Dt);
+	HurtAnimTimer = FMath::Max(0.f, HurtAnimTimer - Dt);
 	HealCooldown = FMath::Max(0.f, HealCooldown - Dt);
 	SinceLastAttack += Dt;
 	Shake = FMath::Max(0.f, Shake - Dt * 2.8f);
@@ -487,7 +496,8 @@ void AScythePlayer::Tick(float Dt)
 
 	// Actions
 	const bool bAtkPressed = Pressed(EKeys::LeftMouseButton, EKeys::Gamepad_FaceButton_Left) || bBotAtk;
-	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) || bBotDodge;
+	const bool bDodgePressed = Pressed(EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom) || bBotDodge || ScriptDodge;
+	ScriptDodge = false;
 	const bool bHybridPressed = Pressed(EKeys::E, EKeys::Gamepad_FaceButton_Top);
 	const bool bHealPressed = Pressed(EKeys::Q, EKeys::Gamepad_FaceButton_Right);
 	BotBlockHold = FMath::Max(0.f, BotBlockHold - Dt);
@@ -898,8 +908,9 @@ void AScythePlayer::StartDodge(const FVector& InputDir)
 
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); // slip through enemies
 	if (!InputDir.IsNearlyZero()) FaceDirection(DodgeDir);
+	HurtAnimTimer = 0.f;
 	LaunchCharacter(DodgeDir * 1700.f, true, false);
-	PlayAnim(AnimFast, 1.9f, true, true);
+	PlayAnim(AnimDodge, AnimDodge && AnimDodge != AnimFast ? FMath::Clamp(AnimDodge->GetPlayLength() / DodgeTime, 0.8f, 2.f) : 1.9f, true, true);
 	AddShake(0.2f);
 }
 
@@ -1160,6 +1171,12 @@ float AScythePlayer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEv
 	Combo = FMath::Max(0, Combo / 2);
 	AScytheBloodDrop::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 40), -GetActorForwardVector(), 8, 0.9f);
 	HitStop(0.05f, 0.1f);
+	if (AnimHurt && Act == EScytheAct::Free)
+	{
+		HurtAnimTimer = AnimHurt->GetPlayLength();
+		CurAnim = nullptr;
+		PlayAnim(AnimHurt, 1.f, false, true);
+	}
 
 	if (Health <= 0.f)
 	{
